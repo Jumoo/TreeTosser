@@ -192,9 +192,8 @@ const THINGS = {
   santa:  { name: 'Inflatable Santa', icon: '🎅', pts: [[0, -1.12], [-0.35, -1.05], [0.35, -1.05], [-0.62, -0.1], [0.62, -0.1], [-0.42, 0.75], [0.42, 0.75], [0, 1.18]],
             base: -1.12, tip: 1.18, depth: 0.2, speed: 0.95, drag: 2.0, prof: 'tree', vane: 1.6, torque: 1.2, wobble: 2.2, spin: 1.2, burst: 0.8 },
 };
-const DEFAULT_THING = 'spruce';   // the big tree is the standard throw
-const THING_KEYS = ['spruce', 'tree', 'sprout', 'wreath', 'santa'];
-let thingKey = DEFAULT_THING;
+const THING_KEYS = Object.keys(THINGS);
+let thingKey = 'tree';
 try { if (THINGS[localStorage.getItem('treetoss.thing')]) thingKey = localStorage.getItem('treetoss.thing'); } catch { }
 let P = THINGS[thingKey];
 function setThing(k) {
@@ -318,7 +317,7 @@ function startDaily() {
   if (d.done) { shareScore(dailyShareText(d)).then(m => { if (m) dailyMsg = { text: m, t: 0 }; }); return; }
   const seed = hashStr('tree-tosser|' + d.day), r = mulberry32(seed);
   terr = [r() * 6.28, r() * 6.28, r() * 6.28];
-  thingKey = DEFAULT_THING; P = THINGS[DEFAULT_THING];   // the daily always uses the default (big) tree
+  thingKey = 'tree'; P = THINGS.tree;   // the daily is always the classic tree
   daily = true; mode = 'target';
   round = { shots: d.shots.slice(), total: d.shots.reduce((a, b) => a + b, 0) };
   reset();
@@ -326,7 +325,7 @@ function startDaily() {
 function leaveDaily() {
   if (!daily) return;
   daily = false; rnd = Math.random; terr = [0, 0, 0];
-  try { thingKey = THINGS[localStorage.getItem('treetoss.thing')] ? localStorage.getItem('treetoss.thing') : DEFAULT_THING; } catch { thingKey = DEFAULT_THING; }
+  try { thingKey = THINGS[localStorage.getItem('treetoss.thing')] ? localStorage.getItem('treetoss.thing') : 'tree'; } catch { thingKey = 'tree'; }
   P = THINGS[thingKey];
   try { mode = localStorage.getItem('treetoss.mode') || 'target'; } catch { mode = 'target'; }
   round = { shots: [], total: 0 };
@@ -1421,7 +1420,7 @@ function drawBoard(m, cx, y, rows) {
     const r = b[i], ry = y + 28 + i * 24, mine = r.ts === lastEntryTs;
     const col = mine ? '#ffd166' : i === 0 ? '#fff' : '#e7f0f8';
     textOut(`${i + 1}.`, cx - w / 2 + 24, ry, 16, col, 'right');
-    textOut(r.name + (r.thing && r.thing !== THINGS[DEFAULT_THING].icon ? ' ' + r.thing : ''), cx - w / 2 + 34, ry, 16, col, 'left');
+    textOut(r.name + (r.thing && r.thing !== '🎄' ? ' ' + r.thing : ''), cx - w / 2 + 34, ry, 16, col, 'left');
     textOut(m === 'target' ? `${r.score}` : `${r.score.toFixed(1)}`, cx + w / 2, ry, 16, col, 'right');
   }
 }
