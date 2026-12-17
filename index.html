@@ -81,7 +81,7 @@
 <form id="nameBox"><input id="nameInput" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="NAME" enterkeyhint="done">
   <button class="chunky" type="submit" style="background:#52b788">Save</button><button class="chunky" type="button" id="nameSkip" style="background:#fff">Skip</button></form>
 <div id="rotate"><div class="ph">📱</div><div>Turn your phone sideways<br>to toss some trees</div></div>
-<button id="modeBtn" class="chunky" title="Back to the menu (M / Esc)">☰ Menu</button>
+<button id="modeBtn" class="chunky" title="Back to the menu (M)">☰ Menu</button>
 <div id="tuneWrap"><div id="tune"><h2>NERDY THINGS</h2><div id="tuneRows"></div>
   <div class="btns"><button id="tuneReset" class="chunky" style="background:#fff">↺ Reset</button><button id="tuneDone" class="chunky" style="background:#52b788">✔ Done</button></div></div></div>
 <script>
@@ -544,11 +544,11 @@ addEventListener('keydown', e => {
     if (e.key === 's' || e.key === 'S' || e.key === 't' || e.key === 'T') toggleTune(true);
     return;
   }
-  if (e.key === 'Escape' && state !== 'charging') { goMenu(); return; }
   if (e.key === ' ') {
     if (state === 'aim') { state = 'charging'; chargeT = 0; power = 0; }
-    else if (state !== 'charging') reset();   // abandon a bad throw, or go again
+    else if (state === 'result') reset();     // next tree / next round
   }
+  if (e.key === 'Escape' && state !== 'charging') reset();   // abandon a bad throw
   if (e.key === 'r' || e.key === 'R') reset();
   if (e.key === 'h' || e.key === 'H') { showHints = !showHints; try { localStorage.setItem('treetoss.hints', showHints ? 'on' : 'off'); } catch { } }
   if ((e.key === 'm' || e.key === 'M') && state !== 'charging') goMenu();
@@ -1002,7 +1002,7 @@ function drawMenu() {
   ctx.globalAlpha = 1;
   ctx.fillStyle = '#5c6f82'; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
   ctx.fillText(isTouch ? 'Drag up / down to aim  ·  hold 🔥 for power  ·  hold left / right of the screen to spin'
-    : 'In game: ↑ ↓ aim  ·  hold SPACE for power  ·  ← → spin the tree  ·  M / Esc back to this menu  ·  S nerdy things', W / 2, H - 22);
+    : 'In game: ↑ ↓ aim  ·  hold SPACE for power  ·  ← → spin the tree  ·  Esc new tree  ·  M back to this menu  ·  S nerdy things', W / 2, H - 22);
 }
 
 function drawHUD() {
@@ -1171,7 +1171,7 @@ function drawHUD() {
   }
 
   ctx.fillStyle = '#5c6f82'; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
-  if (!isTouch) ctx.fillText('↑ ↓ aim  ·  hold SPACE, release to fire  ·  ← → spin the tree (tip first flies furthest)  ·  SPACE in flight = new tree  ·  H hints  ·  M menu', W / 2, H - 22);
+  if (!isTouch) ctx.fillText('↑ ↓ aim  ·  hold SPACE, release to fire  ·  ← → spin the tree (tip first flies furthest)  ·  Esc = new tree  ·  H hints  ·  M menu', W / 2, H - 22);
   else drawTouchControls();
 }
 
