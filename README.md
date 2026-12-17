@@ -3,7 +3,7 @@
 A browser game about firing Christmas trees out of a netting machine and
 landing them the right way up.
 
-Play it at **https://tosser.jumoo.co.uk**.
+Play it at **https://toss.jumoo.co.uk**.
 
 ![A Christmas tree mid-flip over the snow, heading for the 96 m target, with a STUNT BONUS popup](docs/screenshot.png)
 
