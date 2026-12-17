@@ -55,6 +55,13 @@
     color: #1d3557; cursor: pointer; box-shadow: 0 6px 0 #1d3557; transition: transform .08s, box-shadow .08s; }
   .chunky:hover { transform: translateY(-2px); box-shadow: 0 8px 0 #1d3557; }
   .chunky:active { transform: translateY(4px); box-shadow: 0 2px 0 #1d3557; }
+  #thingBtn { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); display: none; background: #fff; font-size: 16px; padding: 5px 16px; border-width: 3px; border-radius: 14px; box-shadow: 0 4px 0 #1d3557; white-space: nowrap; }
+  #thingBtn:hover { transform: translateX(-50%) translateY(-2px); }
+  #thingBtn:active { transform: translateX(-50%) translateY(3px); }
+  .touch #thingBtn { bottom: 12px; }
+  #skyRow { display: flex; justify-content: center; align-items: center; gap: 10px; padding: 6px 0 4px; font-weight: bold; color: #1d3557; }
+  #skyRow button { font-size: 14px; padding: 4px 14px; border-width: 3px; border-radius: 12px; box-shadow: 0 3px 0 #1d3557; background: #fff; }
+  #skyRow button.on { background: #ffd166; }
   #soundBtn { position: fixed; left: 14px; bottom: 40px; background: #fff; font-size: 16px; padding: 4px 10px; border-width: 3px; border-radius: 12px; box-shadow: 0 4px 0 #1d3557; }
   .touch #soundBtn { left: auto; right: 12px; bottom: 12px; }
   .onmenu #soundBtn { left: auto; right: 14px; top: 14px; bottom: auto; }
@@ -85,9 +92,10 @@
 <form id="nameBox"><input id="nameInput" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="NAME" enterkeyhint="done">
   <button class="chunky" type="submit" style="background:#52b788">Save</button><button class="chunky" type="button" id="nameSkip" style="background:#fff">Skip</button></form>
 <div id="rotate"><div class="ph">📱</div><div>Turn your phone sideways<br>to toss some trees</div></div>
+<button id="thingBtn" class="chunky" title="What to fire (Q / E)"></button>
 <button id="soundBtn" class="chunky" title="Sound on / off (N)">🔊</button>
 <button id="modeBtn" class="chunky" title="Back to the menu (M)">☰ Menu</button>
-<div id="tuneWrap"><div id="tune"><h2>NERDY THINGS</h2><div id="tuneRows"></div>
+<div id="tuneWrap"><div id="tune"><h2>NERDY THINGS</h2><div id="skyRow">Sky: <button class="chunky" data-sky="auto">🕓 Auto</button><button class="chunky" data-sky="day">☀️ Day</button><button class="chunky" data-sky="night">🌙 Night</button></div><div id="tuneRows"></div>
   <div class="btns"><button id="tuneReset" class="chunky" style="background:#fff">↺ Reset</button><button id="tuneDone" class="chunky" style="background:#52b788">✔ Done</button></div></div></div>
 <script>
 // ---------------------------------------------------------------------------
@@ -161,6 +169,34 @@ const STEP = 1 / 120;
 const TIP = 1.75;
 const PLANT_DEPTH = 0.35;      // how far the trunk sinks into the snow on a good landing
 
+// Things to fire. Each scales the shared physics: speed (launch), drag, vane (weathervane),
+// torque (your spin control), wobble (buffeting), spin (launch spin). prof: 'tree' = drag depends on
+// which end leads, 'round' = same drag any way round. base / tip = local y of the feet / head end.
+const ring = (r, n, cy = 0) => Array.from({ length: n }, (_, i) => [Math.cos(i * 2 * Math.PI / n) * r, cy + Math.sin(i * 2 * Math.PI / n) * r]);
+const THINGS = {
+  tree:   { name: 'Christmas tree', icon: '🎄', pts: TREE_PTS, base: TRUNK_BOTTOM, tip: TIP, depth: PLANT_DEPTH,
+            speed: 1, drag: 1, prof: 'tree', vane: 1, torque: 1, wobble: 1, spin: 1 },
+  sprout: { name: 'Sprout', icon: '🥬', pts: [[0, -0.55], ...ring(0.42, 10, 0.02)], base: -0.55, tip: 0.44, depth: 0.12,
+            speed: 1.12, drag: 1.5, prof: 'round', vane: 0.15, torque: 1.5, wobble: 1.5, spin: 1.5, burst: 0.4 },
+  spruce: { name: 'Giant spruce', icon: '🌲', pts: TREE_PTS.map(([x, y]) => [x * 1.8, y * 1.8]), base: TRUNK_BOTTOM * 1.8, tip: TIP * 1.8, depth: 0.6,
+            speed: 0.8, drag: 0.7, prof: 'tree', vane: 0.6, torque: 0.45, wobble: 0.5, spin: 0.5, burst: 2.2 },
+  wreath: { name: 'Wreath', icon: '🎀', pts: ring(0.75, 14), base: -0.75, tip: 0.75, depth: 0, R: 0.75, roll: true, noFlips: true,
+            speed: 0.92, drag: 0.9, prof: 'round', vane: 0, torque: 1.3, wobble: 0.8, spin: 1.2 },
+  santa:  { name: 'Inflatable Santa', icon: '🎅', pts: [[0, -1.12], [-0.35, -1.05], [0.35, -1.05], [-0.62, -0.1], [0.62, -0.1], [-0.42, 0.75], [0.42, 0.75], [0, 1.18]],
+            base: -1.12, tip: 1.18, depth: 0.2, speed: 0.95, drag: 2.0, prof: 'tree', vane: 1.6, torque: 1.2, wobble: 2.2, spin: 1.2, burst: 0.8 },
+};
+const THING_KEYS = Object.keys(THINGS);
+let thingKey = 'tree';
+try { if (THINGS[localStorage.getItem('treetoss.thing')]) thingKey = localStorage.getItem('treetoss.thing'); } catch { }
+let P = THINGS[thingKey];
+function setThing(k) {
+  if (!THINGS[k] || daily) return;
+  thingKey = k; P = THINGS[k]; hintCache.key = '';
+  try { localStorage.setItem('treetoss.thing', k); } catch { }
+  if (state === 'aim' || state === 'charging') loadTree();
+}
+const cycleThing = dir => setThing(THING_KEYS[(THING_KEYS.indexOf(thingKey) + dir + THING_KEYS.length) % THING_KEYS.length]);
+
 const cvs = document.getElementById('c'), ctx = cvs.getContext('2d');
 let W, H, DPR, groundY;
 let U = 1;          // HUD scale: the HUD is laid out for ~1100x760 and shrunk to fit smaller screens
@@ -222,20 +258,20 @@ const roundOver = () => round.shots.length >= TREES_PER_ROUND;
 let showHints = true;
 try { showHints = localStorage.getItem('treetoss.hints') !== 'off'; } catch { }
 function predictRange(p, angleDeg) {
-  const a = rad(angleDeg), sp = CFG.minSpeed + (CFG.maxSpeed - CFG.minSpeed) * p;
+  const a = rad(angleDeg), sp = (CFG.minSpeed + (CFG.maxSpeed - CFG.minSpeed) * p) * P.speed;
   let x = PIVOT.x - Math.cos(a) * 0.5, y = PIVOT.y - Math.sin(a) * 0.5, vx = Math.cos(a) * sp, vy = Math.sin(a) * sp;
-  const dt = 1 / 60, k = CFG.airDrag * CFG.dragTrunkFirst, w = Math.round(wind.now * 4) / 4;
+  const dt = 1 / 60, k = CFG.airDrag * P.drag * (P.prof === 'round' ? 1.2 : CFG.dragTrunkFirst), w = Math.round(wind.now * 4) / 4;
   for (let t = 0; t < 60; t += dt) {
     const rx = vx - w, rs = Math.hypot(rx, vy);
     vx += -k * rs * rx * dt; vy += (-CFG.gravity - k * rs * vy) * dt;
     x += vx * dt; y += vy * dt;
-    if (t > 0.25 && vy < 0 && y + TRUNK_BOTTOM <= groundH(x)) return x;
+    if (t > 0.25 && vy < 0 && y + P.base <= groundH(x)) return x;
   }
   return x;
 }
 let hintCache = { key: '', power: null };
 function hintPower() {
-  const key = `${aimDeg.toFixed(1)}|${target}|${terr[0]}|${Math.round(wind.now * 4)}|${CFG.minSpeed}|${CFG.maxSpeed}|${CFG.airDrag}|${CFG.dragTrunkFirst}|${CFG.gravity}`;
+  const key = `${aimDeg.toFixed(1)}|${target}|${terr[0]}|${thingKey}|${Math.round(wind.now * 4)}|${CFG.minSpeed}|${CFG.maxSpeed}|${CFG.airDrag}|${CFG.dragTrunkFirst}|${CFG.gravity}`;
   if (key !== hintCache.key) {
     let p = null;
     if (predictRange(1, aimDeg) >= target && predictRange(0, aimDeg) <= target) {
@@ -269,6 +305,7 @@ function startDaily() {
   if (d.done) { shareScore(dailyShareText(d)).then(m => { if (m) dailyMsg = { text: m, t: 0 }; }); return; }
   const seed = hashStr('tree-tosser|' + d.day), r = mulberry32(seed);
   terr = [r() * 6.28, r() * 6.28, r() * 6.28];
+  thingKey = THING_KEYS[Math.floor(r() * THING_KEYS.length)]; P = THINGS[thingKey];
   daily = true; mode = 'target';
   round = { shots: d.shots.slice(), total: d.shots.reduce((a, b) => a + b, 0) };
   reset();
@@ -276,6 +313,8 @@ function startDaily() {
 function leaveDaily() {
   if (!daily) return;
   daily = false; rnd = Math.random; terr = [0, 0, 0];
+  try { thingKey = THINGS[localStorage.getItem('treetoss.thing')] ? localStorage.getItem('treetoss.thing') : 'tree'; } catch { thingKey = 'tree'; }
+  P = THINGS[thingKey];
   try { mode = localStorage.getItem('treetoss.mode') || 'target'; } catch { mode = 'target'; }
   round = { shots: [], total: 0 };
 }
@@ -319,10 +358,10 @@ reset();
 
 function fire() {
   const d = aimDir();
-  const sp = CFG.minSpeed + (CFG.maxSpeed - CFG.minSpeed) * power;
+  const sp = (CFG.minSpeed + (CFG.maxSpeed - CFG.minSpeed) * power) * P.speed;
   loadTree();
   tree.vx = d.x * sp; tree.vy = d.y * sp;
-  tree.om = (rnd() < 0.5 ? -1 : 1) * CFG.launchSpin * power * (0.5 + rnd() * 0.5);
+  tree.om = (rnd() < 0.5 ? -1 : 1) * CFG.launchSpin * P.spin * power * (0.5 + rnd() * 0.5);
   phases = [0, 0, 0].map(() => rnd() * Math.PI * 2);
   if (daily) { const d = loadDaily(); d.shots = [...round.shots, 0]; saveDaily(d); }   // no do-overs: a quit counts as 0
   lastTrail = trail; trail = [];
@@ -361,7 +400,7 @@ const noise = t => 0.6 * Math.sin(t * 1.3 + phases[0]) + 0.3 * Math.sin(t * 2.9 
 function penetration() {
   const c = Math.cos(tree.th), s = Math.sin(tree.th);
   let best = { d: -Infinity, x: tree.x };
-  for (const [lx, ly] of TREE_PTS) {
+  for (const [lx, ly] of P.pts) {
     const wx = tree.x + lx * c + ly * s, wy = tree.y - lx * s + ly * c;
     const d = groundH(wx) - wy;
     if (d > best.d) best = { d, x: wx };
@@ -369,6 +408,21 @@ function penetration() {
   return best;
 }
 function sitOnGround() { tree.y += penetration().d; }
+// Wreath touchdown: its spin and speed along the slope even out into a roll (topspin carries on, backspin brakes)
+function landRoll() {
+  const sl = Math.atan(groundSlope(tree.x)), c = Math.cos(sl), sn = Math.sin(sl);
+  const vt = tree.vx * c + tree.vy * sn, vn = -tree.vx * sn + tree.vy * c;
+  tree.flips = 0;
+  tree.upright = uprightAt(tree.x);
+  if (vn < -42) {   // smashed in too hard: falls flat
+    state = 'crashed'; result = { type: 'crash', tilt: 90 }; sfx.crash();
+    tree.target = tree.upright + Math.PI / 2; tree.vy = 0;
+    return;
+  }
+  tree.roll = (vt + tree.om * P.R) / 2; tree.rollT = 0;
+  tree.vx = 0; tree.vy = 0;
+  state = 'rolling'; result = { type: 'stand', tilt: 0 }; sfx.plant(false);
+}
 // Stick the tree in the ground by one end. anchor = local y of that end (trunk base or tip).
 function plant(x, anchor, depth, target) {
   tree.vx = 0; tree.om *= 0.2;
@@ -376,11 +430,11 @@ function plant(x, anchor, depth, target) {
   tree.plantSlope = Math.atan(groundSlope(x));
 }
 // Full turns since launch (the tree leaves the netter trunk first, so it has to turn some anyway)
-const flipsSoFar = () => Math.floor(Math.abs(tree.th - tree.th0) / (Math.PI * 2));
+const flipsSoFar = () => P.noFlips ? 0 : Math.floor(Math.abs(tree.th - tree.th0) / (Math.PI * 2));
 const flipPoints = n => CFG.flipBonus * n * (n + 1) / 2;
 const stunt = { n: 0, t: 99 };   // last flip count shown, and seconds since it popped
 
-function trunkBaseX() { return tree.x + TRUNK_BOTTOM * Math.sin(tree.th); }
+function trunkBaseX() { return tree.x + P.base * Math.sin(tree.th); }
 
 // ---------------------------------------------------------------------------
 // Update
@@ -408,21 +462,22 @@ function update(dt) {
     const along = (ux * rx + uy * ry) / rs;                          // +1 tip first, 0 side on, -1 trunk first
     const k = along * along;
     tree.aero = along;
-    tree.cd = along >= 0 ? CFG.dragSideOn + (CFG.dragTipFirst - CFG.dragSideOn) * k
-                         : CFG.dragSideOn + (CFG.dragTrunkFirst - CFG.dragSideOn) * k;
-    const drag = CFG.airDrag * tree.cd * rs;
+    tree.cd = P.prof === 'round' ? 1.2
+      : along >= 0 ? CFG.dragSideOn + (CFG.dragTipFirst - CFG.dragSideOn) * k
+                   : CFG.dragSideOn + (CFG.dragTrunkFirst - CFG.dragSideOn) * k;
+    const drag = CFG.airDrag * P.drag * tree.cd * rs;
     tree.vx += -drag * rx * dt;
     tree.vy += (-g - drag * ry) * dt;
     // Weathervane: the bushy top wants to trail, i.e. swing the axis towards -airflow
     const cross = ux * (-ry / rs) - uy * (-rx / rs);                 // >0: target is counter-clockwise
-    const vane = -CFG.weathervane * rs * rs * cross;
+    const vane = -CFG.weathervane * P.vane * rs * rs * cross;
     tree.x += tree.vx * dt; tree.y += tree.vy * dt;
     tree.t += dt;
 
     const input = Math.max(-1, Math.min(1, (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0) + touchSpin())); // right = clockwise
     tree.control = 1 / (1 + sp / CFG.controlFalloff);
-    tree.wobble = CFG.wobbleBase * (1 + (sp / CFG.wobbleSpeed) ** 2) * (1 + Math.max(0, tree.x) / CFG.wobbleDist);
-    const alpha = input * CFG.playerTorque * tree.control
+    tree.wobble = CFG.wobbleBase * P.wobble * (1 + (sp / CFG.wobbleSpeed) ** 2) * (1 + Math.max(0, tree.x) / CFG.wobbleDist);
+    const alpha = input * CFG.playerTorque * P.torque * tree.control
                 + noise(tree.t) * tree.wobble
                 + vane
                 + tree.om * (CFG.spinGrowth * sp - CFG.angularDamping);
@@ -440,23 +495,24 @@ function update(dt) {
       tree.upright = uprightAt(bx);
       tree.th = tree.upright + normAng(tree.th - tree.upright);
       const tilt = deg(tree.th - tree.upright);
-      snowBurst(pen.x, 14 + Math.min(30, Math.abs(tree.vy) | 0), 3 + Math.abs(tree.vy) * 0.3);
+      snowBurst(pen.x, (14 + Math.min(30, Math.abs(tree.vy) | 0)) * (P.burst || 1), (3 + Math.abs(tree.vy) * 0.3) * Math.sqrt(P.burst || 1));
       try { navigator.vibrate?.(40); } catch { }
+      if (P.roll) { landRoll(); return; }
       tree.vy = 0;
       // upside down: the star end hits first, close to straight into the slope
-      const tipX = tree.x + TIP * Math.sin(tree.th);
+      const tipX = tree.x + P.tip * Math.sin(tree.th);
       const flipUp = uprightAt(tipX);
       const flipTilt = deg(normAng(tree.th - flipUp - Math.PI));
       if (Math.abs(tilt) <= CFG.standTilt) {
         state = 'planted';
         result = { type: Math.abs(tilt) <= CFG.perfectTilt ? 'perfect' : 'stand', tilt };
-        sfx.plant(result.type === 'perfect');
-        plant(bx, TRUNK_BOTTOM, PLANT_DEPTH, tree.upright);
+        sfx.plant(result.type === 'perfect'); if (result.type === 'perfect') flashT = 0;
+        plant(bx, P.base, P.depth, tree.upright);
       } else if (Math.abs(flipTilt) <= CFG.standTilt) {
         state = 'planted';
         result = { type: 'upside', tilt: 180 + flipTilt };
         sfx.upside();
-        plant(tipX, TIP, 0.7, flipUp + Math.PI);
+        plant(tipX, P.tip, Math.min(0.7, P.depth * 2 + 0.1), flipUp + Math.PI);
         tree.th = tree.target + normAng(tree.th - tree.target);
       } else {
         state = 'crashed';
@@ -476,6 +532,20 @@ function update(dt) {
     const still = Math.abs(tree.om) < 0.05 && Math.abs(tree.th - tree.target) < 0.01;
     settleT = still ? settleT + dt : 0;
     if (settleT > 0.4) finish();
+  } else if (state === 'rolling') {
+    // wreath rolling along the hills like a hoop: half of g down the slope, plus a little rolling friction
+    const sl = Math.atan(groundSlope(tree.x)), R = P.R;
+    tree.roll += (-g * Math.sin(sl) / 2) * dt;
+    const fr = 0.6 * dt;
+    tree.roll = Math.abs(tree.roll) <= fr ? 0 : tree.roll - Math.sign(tree.roll) * fr;
+    tree.x += tree.roll * Math.cos(sl) * dt;
+    tree.y = groundH(tree.x) + R / Math.cos(sl);
+    tree.om = tree.roll / R; tree.th += tree.om * dt; tree.t += dt;
+    if (Math.abs(tree.roll) > 4 && Math.random() < 0.3) snowBurst(tree.x, 1, 1 + Math.abs(tree.roll) * 0.1);
+    if (!trail.length || tree.t - trail[trail.length - 1].t > 0.05) trail.push({ x: tree.x, y: tree.y, t: tree.t });
+    const still = Math.abs(tree.roll) < 0.25 && Math.abs(g * Math.sin(sl) / 2) < 0.7;
+    settleT = still ? settleT + dt : 0;
+    if (settleT > 0.5 || tree.rollT++ > 120 * 25) { tree.roll = 0; tree.om = 0; tree.plantX = tree.x; finish(); }
   } else if (state === 'crashed') {
     const dec = 0.9 * g * dt;
     tree.vx = Math.abs(tree.vx) <= dec ? 0 : tree.vx - Math.sign(tree.vx) * dec;
@@ -517,11 +587,11 @@ try { playerName = localStorage.getItem('treetoss.name') || ''; } catch { }
 let lastEntryTs = 0;
 const qualifies = (m, score) => score > 0 && (boards[m].length < BOARD_SIZE || score > boards[m][BOARD_SIZE - 1].score);
 function offerEntry(score, detail) {
-  if (qualifies(mode, score)) result.entry = { name: playerName, editing: true, score, detail, mode };
+  if (qualifies(mode, score)) result.entry = { name: playerName, editing: true, score, detail, mode, thing: P.icon };
 }
 function saveEntry() {
   const e = result.entry, name = e.name.trim() || 'ANON';
-  const row = { name, score: e.score, detail: e.detail, ts: Date.now() };
+  const row = { name, score: e.score, detail: e.detail, ts: Date.now(), thing: e.thing };
   const b = boards[e.mode];
   b.push(row); b.sort((a, c) => c.score - a.score || a.ts - c.ts); b.length = Math.min(b.length, BOARD_SIZE);
   e.rank = b.indexOf(row) + 1; e.editing = false; lastEntryTs = row.ts;
@@ -709,6 +779,8 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape' && state !== 'charging' && (!daily || state === 'result')) reset();   // abandon a bad throw (not in the daily)
   if ((e.key === 'r' || e.key === 'R') && !daily) reset();
   if (e.key === 'n' || e.key === 'N') sfx.toggle();
+  if ((e.key === 'q' || e.key === 'Q') && state === 'aim') cycleThing(-1);
+  if ((e.key === 'e' || e.key === 'E') && state === 'aim') cycleThing(1);
   if (e.key === 'h' || e.key === 'H') { showHints = !showHints; try { localStorage.setItem('treetoss.hints', showHints ? 'on' : 'off'); } catch { } }
   if ((e.key === 'm' || e.key === 'M') && state !== 'charging') goMenu();
 });
@@ -768,6 +840,30 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 // Rendering helpers
 // ---------------------------------------------------------------------------
 const OUTLINE = '#1d3557';
+// Day / night look. 'auto' is night from 4pm to 8am on the player's clock.
+let skySetting = 'auto';
+try { skySetting = localStorage.getItem('treetoss.sky') || 'auto'; } catch { }
+const isNight = () => skySetting === 'night' || (skySetting === 'auto' && (h => h >= 16 || h < 8)(new Date().getHours()));
+const THEME = {
+  day: { sky: ['#4ea8de', '#bde0fe'], ridges: ['#dbe9f6', '#c6dcef', '#eef5fb'], pine: '#2d6a4f', pineSnow: '#fff',
+         snow: ['#ffffff', '#dbe8f5'], edge: '#c9dcef', heap: '#f8fbff', hint: '#5c6f82' },
+  night: { sky: ['#0b1733', '#2b4a7c'], ridges: ['#2a4470', '#33547f', '#4a6a96'], pine: '#173f33', pineSnow: '#c9d8ec',
+         snow: ['#dce7f4', '#8ea7c6'], edge: '#7d96b8', heap: '#dce7f4', hint: '#b8c7da' },
+};
+let TH = THEME.day, NIGHT = false, flashT = 99;
+const stars = Array.from({ length: 140 }, (_, i) => ({ x: Math.random(), y: Math.random() * 0.7, r: 0.6 + Math.random() * 1.4, p: Math.random() * 6 }));
+const BULB = ['#ff4d6d', '#ffd166', '#4dabf7', '#80ed99', '#f783ac'];
+// A glowing light at night (world coords). i staggers the twinkle.
+function glow(x, y, r, col, i = 0, k = 1) {
+  if (!NIGHT) return;
+  const tw = 0.65 + 0.35 * Math.sin(performance.now() / 260 + i * 1.7);
+  const f = flashT < 1.2 ? 1 + 1.5 * (1 - flashT / 1.2) * (0.5 + 0.5 * Math.sin(flashT * 30)) : 1;
+  const R = r * tw * f * k;
+  const g = ctx.createRadialGradient(x, y, 0, x, y, R);
+  g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.75;
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+}
 let LW = 0.07; // world-space outline width, adjusted for zoom
 const toScreenX = wx => VIEW_W * 0.35 + (wx - camX) * scale;
 
@@ -791,9 +887,14 @@ function drawTree(mood) {
     ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = LW * 1.3; ctx.stroke();
   }
   // baubles
-  for (const [x, y, c] of [[-0.55, -0.75, '#e63946'], [0.6, -0.8, '#ffd166'], [-0.4, 0.55, '#4dabf7'], [0.35, 0.7, '#e63946'], [0.05, -0.85, '#f783ac'], [0.15, 1.2, '#ffd166']])
-    circle(x, y, 0.09, c);
+  const baubles = [[-0.55, -0.75, '#e63946'], [0.6, -0.8, '#ffd166'], [-0.4, 0.55, '#4dabf7'], [0.35, 0.7, '#e63946'], [0.05, -0.85, '#f783ac'], [0.15, 1.2, '#ffd166']];
+  if (NIGHT) {   // fairy lights strung across the tiers
+    [[-0.85, -0.85], [-0.3, -0.62], [0.3, -0.7], [0.82, -0.88], [-0.6, -0.15], [0, 0.0], [0.62, -0.2], [-0.35, 0.55], [0.38, 0.5], [0, 1.05]]
+      .forEach(([x, y], i) => baubles.push([x, y, BULB[i % BULB.length]]));
+  }
+  baubles.forEach(([x, y, c], i) => { glow(x, y, 0.45, c, i); circle(x, y, 0.09, c); });
   // star
+  glow(0, 1.72, 0.9, '#ffd43b', 3);
   shape('#ffd43b', () => {
     for (let i = 0; i < 10; i++) {
       const r = i % 2 ? 0.1 : 0.24, a = Math.PI / 2 + i * Math.PI / 5;
@@ -827,11 +928,91 @@ function drawTree(mood) {
   }
 }
 
+function drawThing(mood) {
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  if (thingKey === 'tree') return drawTree(mood);
+  if (thingKey === 'spruce') { ctx.save(); ctx.scale(1.8, 1.8); LW /= 1.8; drawTree(mood); LW *= 1.8; ctx.restore(); return; }
+  if (thingKey === 'sprout') return drawSprout(mood);
+  if (thingKey === 'wreath') return drawWreath(mood);
+  if (thingKey === 'santa') return drawSanta(mood);
+}
+// eyes and mouth used by the smaller things
+function face(x, y, sz, mood) {
+  ctx.strokeStyle = OUTLINE; ctx.lineWidth = LW * 1.1;
+  if (mood === 'crash') {
+    for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(x + sx * sz - sz * 0.4, y - sz * 0.4); ctx.lineTo(x + sx * sz + sz * 0.4, y + sz * 0.4);
+      ctx.moveTo(x + sx * sz - sz * 0.4, y + sz * 0.4); ctx.lineTo(x + sx * sz + sz * 0.4, y - sz * 0.4); ctx.stroke(); }
+    return;
+  }
+  for (const sx of [-1, 1]) { circle(x + sx * sz, y, sz * 0.6, '#fff'); circle(x + sx * sz, y - sz * 0.1, sz * 0.28, OUTLINE, false); }
+  if (mood === 'happy') { ctx.beginPath(); ctx.arc(x, y - sz * 1.1, sz * 0.8, Math.PI + 0.5, Math.PI * 2 - 0.5); ctx.stroke(); }
+  else shape('#7a1f2b', () => ctx.ellipse(x, y - sz * 1.2, sz * 0.4, mood === 'aim' ? sz * 0.2 : sz * 0.45, 0, 0, Math.PI * 2));
+}
+function drawSprout(mood) {
+  shape('#6a994e', () => ctx.rect(-0.07, -0.56, 0.14, 0.22));
+  circle(0, 0.02, 0.42, '#90be6d');
+  ctx.strokeStyle = '#4f772d'; ctx.lineWidth = LW;
+  for (const a of [-0.9, -0.3, 0.3, 0.9]) { ctx.beginPath(); ctx.moveTo(0, -0.38); ctx.quadraticCurveTo(Math.sin(a) * 0.5, 0.02, Math.sin(a) * 0.12, 0.42); ctx.stroke(); }
+  shape('#a7c957', () => { ctx.moveTo(-0.42, 0.0); ctx.quadraticCurveTo(-0.5, 0.42, -0.05, 0.44); ctx.quadraticCurveTo(-0.3, 0.2, -0.42, 0.0); });
+  face(0, 0.05, 0.11, mood);
+}
+function drawWreath(mood) {
+  if (mood === 'crash') ctx.scale(1, 0.35);   // lying flat
+  const R = 0.58;
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2);
+  ctx.strokeStyle = OUTLINE; ctx.lineWidth = 0.42; ctx.stroke();
+  ctx.strokeStyle = '#2b9348'; ctx.lineWidth = 0.32; ctx.stroke();
+  ctx.setLineDash([0.12, 0.1]); ctx.strokeStyle = '#4cbb6a'; ctx.lineWidth = 0.16; ctx.stroke(); ctx.setLineDash([]);
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4 + 0.3, x = Math.cos(a) * R, y = Math.sin(a) * R, c = i % 2 ? '#e63946' : '#ffd166';
+    glow(x, y, 0.35, c, i); circle(x, y, 0.07, c);
+  }
+  // bow at the bottom so you can see it spin
+  shape('#e63946', () => { ctx.moveTo(0, -R); ctx.lineTo(-0.3, -R + 0.18); ctx.lineTo(-0.3, -R - 0.18); ctx.closePath(); ctx.moveTo(0, -R); ctx.lineTo(0.3, -R + 0.18); ctx.lineTo(0.3, -R - 0.18); });
+  shape('#e63946', () => { ctx.moveTo(-0.05, -R); ctx.lineTo(-0.15, -R - 0.38); ctx.lineTo(-0.02, -R - 0.34); ctx.moveTo(0.05, -R); ctx.lineTo(0.15, -R - 0.38); ctx.lineTo(0.02, -R - 0.34); });
+  circle(0, -R, 0.08, '#c1121f');
+  face(0, R, 0.09, mood);
+}
+function drawSanta(mood) {
+  const flap = state === 'flight' ? Math.sin(performance.now() / 70) * 0.9 : mood === 'happy' ? 0.8 : 0.2;
+  const lit = NIGHT ? 1 : 0;
+  if (lit) glow(0, 0, 1.8, 'rgba(255,120,120,0.6)', 0, 1);
+  // arms (behind the body), flapping like an inflatable
+  for (const sd of [-1, 1]) {
+    ctx.save(); ctx.translate(sd * 0.48, 0.38); ctx.rotate(sd * (0.4 + flap));
+    shape('#e63946', () => ctx.roundRect(-0.13, -0.75, 0.26, 0.75, 0.12));
+    circle(0, -0.78, 0.13, '#fff');
+    ctx.restore();
+  }
+  // boots and legs
+  shape('#212529', () => ctx.roundRect(-0.36, -1.12, 0.3, 0.25, 0.08));
+  shape('#212529', () => ctx.roundRect(0.06, -1.12, 0.3, 0.25, 0.08));
+  shape('#e63946', () => ctx.roundRect(-0.3, -0.92, 0.6, 0.45, 0.1));
+  // body
+  shape('#e63946', () => ctx.ellipse(0, 0.05, 0.6, 0.6, 0, 0, Math.PI * 2));
+  shape('#212529', () => ctx.rect(-0.58, -0.18, 1.16, 0.16));
+  shape('#ffd166', () => ctx.rect(-0.1, -0.2, 0.2, 0.2));
+  shape('#fff', () => ctx.rect(-0.07, 0.0, 0.14, 0.62), false);
+  // head, beard, hat
+  circle(0, 0.74, 0.32, '#ffd6a5');
+  shape('#fff', () => { ctx.moveTo(-0.32, 0.68); ctx.quadraticCurveTo(-0.25, 0.22, 0, 0.18); ctx.quadraticCurveTo(0.25, 0.22, 0.32, 0.68); ctx.quadraticCurveTo(0, 0.52, -0.32, 0.68); });
+  shape('#e63946', () => { ctx.moveTo(-0.3, 0.94); ctx.quadraticCurveTo(0.05, 1.25, 0.42, 1.12); ctx.lineTo(0.3, 0.94); });
+  shape('#fff', () => ctx.roundRect(-0.35, 0.88, 0.7, 0.13, 0.06));
+  circle(0.44, 1.12, 0.08, '#fff');
+  face(0, 0.78, 0.1, mood);
+}
+
 function drawCannon() {
   ctx.lineJoin = 'round';
   // chassis
   shape('#495057', () => { ctx.moveTo(-0.5, 1.2); ctx.lineTo(PIVOT.x, PIVOT.y); ctx.lineTo(0.5, 1.2); });
   shape('#c1121f', () => ctx.roundRect(-2.0, 0.85, 3.6, 0.45, 0.12));
+  if (NIGHT) {   // headlamp beam
+    const g = ctx.createLinearGradient(1.7, 1.05, 9, 1.05);
+    g.addColorStop(0, 'rgba(255,240,170,0.45)'); g.addColorStop(1, 'rgba(255,240,170,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(1.7, 1.15); ctx.lineTo(9, 2.2); ctx.lineTo(9, -0.2); ctx.lineTo(1.7, 0.95); ctx.fill();
+  }
+  circle(1.68, 1.07, 0.13, NIGHT ? '#fff3b0' : '#ffd166');
   for (const wx of [-1.4, 1.0]) {
     circle(wx, 0.5, 0.5, '#343a40');
     circle(wx, 0.5, 0.2, '#ced4da');
@@ -885,25 +1066,43 @@ function textOut(str, x, y, size, fill = '#fff', align = 'left') {
 
 function drawBackground(dt) {
   const sky = ctx.createLinearGradient(0, 0, 0, groundY);
-  sky.addColorStop(0, '#4ea8de'); sky.addColorStop(1, '#bde0fe');
+  NIGHT = isNight(); TH = NIGHT ? THEME.night : THEME.day; flashT += dt;
+  sky.addColorStop(0, TH.sky[0]); sky.addColorStop(1, TH.sky[1]);
   ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
-  // sun
-  ctx.fillStyle = '#fff3b0'; ctx.beginPath(); ctx.arc(W * 0.8, H * 0.18, 46, 0, Math.PI * 2); ctx.fill();
+  if (NIGHT) {
+    // stars and the moon
+    const now = performance.now() / 1000;
+    ctx.fillStyle = '#fff';
+    for (const st of stars) {
+      ctx.globalAlpha = 0.45 + 0.55 * Math.abs(Math.sin(now * 0.8 + st.p));
+      ctx.beginPath(); ctx.arc(st.x * W, st.y * groundY, st.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    const mx = W * 0.8, my = H * 0.18, mg = ctx.createRadialGradient(mx, my, 30, mx, my, 140);
+    mg.addColorStop(0, 'rgba(255,250,220,0.35)'); mg.addColorStop(1, 'rgba(255,250,220,0)');
+    ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(mx, my, 140, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f4f1de'; ctx.beginPath(); ctx.arc(mx, my, 44, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(180,180,160,0.45)';
+    for (const [cx, cy, cr] of [[-14, -10, 9], [12, 8, 7], [4, -18, 5], [-8, 16, 6]]) { ctx.beginPath(); ctx.arc(mx + cx, my + cy, cr, 0, Math.PI * 2); ctx.fill(); }
+  } else {
+    // sun
+    ctx.fillStyle = '#fff3b0'; ctx.beginPath(); ctx.arc(W * 0.8, H * 0.18, 46, 0, Math.PI * 2); ctx.fill();
+  }
 
-  drawRidge(0.05, groundY - 120, 260, 0.004, 0.011, '#dbe9f6');
-  drawRidge(0.15, groundY - 40, 170, 0.006, 0.017, '#c6dcef');
+  drawRidge(0.05, groundY - 120, 260, 0.004, 0.011, TH.ridges[0]);
+  drawRidge(0.15, groundY - 40, 170, 0.006, 0.017, TH.ridges[1]);
   // near hills with pines
   const off = camX * BASE_SCALE * 0.4;
-  drawRidge(0.4, groundY + 10, 80, 0.009, 0.023, '#eef5fb');
+  drawRidge(0.4, groundY + 10, 80, 0.009, 0.023, TH.ridges[2]);
   const spacing = 70;
   for (let i = Math.floor(off / spacing) - 1; i < (off + W) / spacing + 1; i++) {
     if (hash(i) < 0.45) continue;
     const sx = i * spacing - off + hash(i + 7) * 40;
     const sy = ridgeY(sx, off, groundY + 10, 80, 0.009, 0.023) + 6;
     const h = 30 + hash(i + 3) * 30;
-    ctx.fillStyle = '#2d6a4f';
+    ctx.fillStyle = TH.pine;
     ctx.beginPath(); ctx.moveTo(sx - h * 0.3, sy); ctx.lineTo(sx, sy - h); ctx.lineTo(sx + h * 0.3, sy); ctx.fill();
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = TH.pineSnow;
     ctx.beginPath(); ctx.moveTo(sx - h * 0.1, sy - h * 0.66); ctx.lineTo(sx, sy - h); ctx.lineTo(sx + h * 0.1, sy - h * 0.66); ctx.fill();
   }
 
@@ -912,10 +1111,10 @@ function drawBackground(dt) {
   const surface = () => { for (let sx = -4; sx <= W + 8; sx += 4) ctx.lineTo(sx, groundSY(sx)); };
   ctx.beginPath(); ctx.moveTo(-4, H); surface(); ctx.lineTo(W + 8, H); ctx.closePath();
   const snowGrad = ctx.createLinearGradient(0, groundY - 200, 0, H);
-  snowGrad.addColorStop(0, '#ffffff'); snowGrad.addColorStop(1, '#dbe8f5');
+  snowGrad.addColorStop(0, TH.snow[0]); snowGrad.addColorStop(1, TH.snow[1]);
   ctx.fillStyle = snowGrad; ctx.fill();
   ctx.beginPath(); ctx.moveTo(-4, groundSY(-4)); surface();
-  ctx.strokeStyle = '#c9dcef'; ctx.lineWidth = 10; ctx.stroke();
+  ctx.strokeStyle = TH.edge; ctx.lineWidth = 10; ctx.stroke();
   ctx.strokeStyle = OUTLINE; ctx.lineWidth = 3; ctx.stroke();
 
   // distance markers
@@ -925,6 +1124,12 @@ function drawBackground(dt) {
     const sx = toScreenX(m), gy = groundY - groundH(m) * scale;
     const big = m % 50 === 0;
     ctx.fillStyle = '#8d5524'; ctx.fillRect(sx - 2, gy - (big ? 34 : 18), 4, big ? 34 : 18);
+    if (big && NIGHT) {
+      const lg = ctx.createRadialGradient(sx, gy - 36, 0, sx, gy - 36, 26);
+      lg.addColorStop(0, 'rgba(255,214,102,0.8)'); lg.addColorStop(1, 'rgba(255,214,102,0)');
+      ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(sx, gy - 36, 26, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff3b0'; ctx.beginPath(); ctx.arc(sx, gy - 36, 4, 0, Math.PI * 2); ctx.fill();
+    }
     if (big) { ctx.fillStyle = '#e63946'; ctx.beginPath(); ctx.moveTo(sx + 2, gy - 34); ctx.lineTo(sx + 22, gy - 28); ctx.lineTo(sx + 2, gy - 22); ctx.fill(); }
     textOut(m + 'm', sx, gy + 18, 13, '#fff', 'center');
   }
@@ -953,6 +1158,11 @@ function drawTarget() {
   const sx = toScreenX(target), gy = groundY - groundH(target) * scale;
   if (sx > -80 && sx < W + 80) {
     const by = gy - 110;
+    if (NIGHT) {
+      const lg = ctx.createRadialGradient(sx, by, 20, sx, by, 120);
+      lg.addColorStop(0, 'rgba(255,220,140,0.5)'); lg.addColorStop(1, 'rgba(255,220,140,0)');
+      ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(sx, by, 120, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.fillStyle = '#8d5524'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 3;
     ctx.fillRect(sx - 5, by, 10, gy - by); ctx.strokeRect(sx - 5, by, 10, gy - by);
     for (const [r, c] of [[34, '#fff'], [26, '#e63946'], [18, '#fff'], [9, '#e63946']]) {
@@ -982,7 +1192,16 @@ function drawSnow(dt) {
   ctx.globalAlpha = 1;
 }
 
-function drawTrail(pts, color) {
+function drawTrail(pts, color, faint) {
+  if (NIGHT) {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < pts.length; i += 2) {
+      ctx.globalAlpha = faint ? 0.3 : 0.55 + 0.45 * Math.sin(performance.now() / 150 + i);
+      ctx.fillStyle = BULB[(i / 2) % BULB.length];
+      ctx.beginPath(); ctx.arc(pts[i].x, pts[i].y, Math.max(0.1, 2.6 / scale), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore(); return;
+  }
   ctx.fillStyle = color;
   for (let i = 0; i < pts.length; i += 2) { ctx.beginPath(); ctx.arc(pts[i].x, pts[i].y, Math.max(0.08, 2 / scale), 0, Math.PI * 2); ctx.fill(); }
 }
@@ -1073,11 +1292,16 @@ document.getElementById('shareBtn').addEventListener('click', async e => {
 // Touch-only HTML buttons, shown when they apply
 let nameBoxOpen = false;
 function syncButtons() {
+  const tb = document.getElementById('thingBtn');
+  const tLabel = daily ? `${P.icon} Today: ${P.name}` : `${isTouch ? '' : '◀ Q  '}${P.icon} ${P.name}${isTouch ? '  ▶' : '  E ▶'}`;
+  if (tb.textContent !== tLabel) tb.textContent = tLabel;
+  const tShow = (state === 'aim') ? 'block' : 'none';
+  if (tb.style.display !== tShow) tb.style.display = tShow;
   document.body.classList.toggle('onmenu', state === 'menu');
   const sb = document.getElementById('soundBtn'), icon = sfx.on ? '🔊' : '🔇';
   if (sb.textContent !== icon) sb.textContent = icon;
   const show = (id, on, how = 'block') => { const el = document.getElementById(id), v = on ? how : 'none'; if (el.style.display !== v) el.style.display = v; };
-  show('newBtn', isTouch && !daily && (state === 'flight' || state === 'planted' || state === 'crashed'));
+  show('newBtn', isTouch && !daily && (state === 'flight' || state === 'planted' || state === 'crashed' || state === 'rolling'));
   show('hintBtn', isTouch && mode === 'target' && (state === 'aim' || state === 'charging'));
   document.getElementById('hintBtn').textContent = showHints ? '💡 Hints on' : '💡 Hints off';
   const wantName = isTouch && state === 'result' && !!result?.entry?.editing;
@@ -1086,6 +1310,12 @@ function syncButtons() {
   show('nameBox', wantName, 'flex');
   show('shareBtn', shareable() && resultT > 1.2);
 }
+function syncSky() { document.querySelectorAll('#skyRow button').forEach(b => b.classList.toggle('on', b.dataset.sky === skySetting)); }
+document.querySelectorAll('#skyRow button').forEach(b => b.addEventListener('click', () => {
+  skySetting = b.dataset.sky; try { localStorage.setItem('treetoss.sky', skySetting); } catch { } syncSky();
+}));
+syncSky();
+document.getElementById('thingBtn').addEventListener('click', e => { cycleThing(1); sfx.click(); e.currentTarget.blur(); });
 document.getElementById('soundBtn').addEventListener('click', e => { sfx.toggle(); e.currentTarget.blur(); });
 document.getElementById('newBtn').addEventListener('click', e => { reset(); e.target.blur(); });
 document.getElementById('hintBtn').addEventListener('click', e => {
@@ -1142,7 +1372,7 @@ function drawBoard(m, cx, y, rows) {
     const r = b[i], ry = y + 28 + i * 24, mine = r.ts === lastEntryTs;
     const col = mine ? '#ffd166' : i === 0 ? '#fff' : '#e7f0f8';
     textOut(`${i + 1}.`, cx - w / 2 + 24, ry, 16, col, 'right');
-    textOut(r.name, cx - w / 2 + 34, ry, 16, col, 'left');
+    textOut(r.name + (r.thing && r.thing !== '🎄' ? ' ' + r.thing : ''), cx - w / 2 + 34, ry, 16, col, 'left');
     textOut(m === 'target' ? `${r.score}` : `${r.score.toFixed(1)}`, cx + w / 2, ry, 16, col, 'right');
   }
 }
@@ -1200,16 +1430,16 @@ function drawMenu() {
   const boardY = menuCards[menuCards.length - 1].y + ch + 60;
   const rows = Math.max(3, Math.min(BOARD_SIZE, Math.floor((H - boardY - 60) / 24)));
   if (menuSel !== 'daily') drawBoard(menuSel, W / 2, boardY, Math.min(rows, stacked ? BOARD_SIZE : 5));
-  ctx.fillStyle = '#5c6f82'; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
+  ctx.fillStyle = TH.hint; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
   ctx.fillText(isTouch ? 'Drag up / down to aim  ·  hold 🔥 for power  ·  hold left / right of the screen to spin'
-    : 'In game: ↑ ↓ aim  ·  hold SPACE for power  ·  ← → spin the tree  ·  Esc new tree  ·  M back to this menu  ·  S nerdy things  ·  N sound', W / 2, H - 22);
+    : 'In game: ↑ ↓ aim  ·  hold SPACE for power  ·  ← → spin the tree  ·  Esc new tree  ·  Q / E what to fire  ·  M menu  ·  S nerdy things  ·  N sound', W / 2, H - 22);
 }
 
 function drawHUD() {
   if (state === 'menu') { drawMenu(); return; }
   document.getElementById('modeBtn').style.display = '';
   document.getElementById('tuneBtn').style.display = 'none';
-  const flying = state === 'flight' || state === 'planted' || state === 'crashed';
+  const flying = state === 'flight' || state === 'planted' || state === 'crashed' || state === 'rolling';
   if (mode === 'target') {
     // game-style score: big total, round pips, target with its points multiplier
     textOut(`SCORE ${round.total}`, 20, 36, 34, '#ffd166');
@@ -1229,7 +1459,7 @@ function drawHUD() {
     if (flying) textOut(Math.abs(toGo) < 0.5 ? 'ON TARGET' : `${Math.abs(toGo).toFixed(0)} m ${toGo > 0 ? 'to go' : 'past'}`, 20, 172, 18);
   } else {
     textOut(`Distance: ${Math.max(0, tree.x).toFixed(1)} m`, 20, 30, 24);
-    if (flying) textOut(`Height: ${Math.max(0, tree.y + TRUNK_BOTTOM - groundH(tree.x)).toFixed(1)} m   Speed: ${Math.hypot(tree.vx, tree.vy).toFixed(1)} m/s`, 20, 60, 16);
+    if (flying) textOut(`Height: ${Math.max(0, tree.y + P.base - groundH(tree.x)).toFixed(1)} m   Speed: ${Math.hypot(tree.vx, tree.vy).toFixed(1)} m/s`, 20, 60, 16);
     textOut(best ? `Best: ${best.score.toFixed(1)} pts (${best.dist.toFixed(1)} m)` : 'Best: -', 20, flying ? 86 : 60, 16, '#ffd166');
   }
   // Stunt bonus pops up in the middle each time another full flip lands
@@ -1330,7 +1560,7 @@ function drawHUD() {
     ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2; ctx.strokeRect(bx, by, bw, 12);
     textOut('control', cx, by + 26, 12, '#fff', 'center');
     const a = tree.aero ?? 0;
-    const aeroName = a > 0.7 ? 'TIP FIRST' : a < -0.7 ? 'trunk first' : 'side on';
+    const aeroName = P.prof === 'round' ? 'round - any way up' : a > 0.7 ? 'TIP FIRST' : a < -0.7 ? 'trunk first' : 'side on';
     const aeroCol = a > 0.7 ? '#52b788' : a < -0.7 ? '#ffd166' : '#e63946';
     textOut(`${aeroName}  drag x${(tree.cd ?? 1).toFixed(1)}`, cx, by + 50, 14, aeroCol, 'center');
   }
@@ -1371,7 +1601,7 @@ function drawHUD() {
     }
   }
 
-  ctx.fillStyle = '#5c6f82'; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
+  ctx.fillStyle = TH.hint; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
   if (!isTouch) ctx.fillText(`↑ ↓ aim  ·  hold SPACE, release to fire  ·  ← → spin the tree (tip first flies furthest)  ·  ${daily ? 'daily: no do-overs' : 'Esc = new tree'}  ·  H hints  ·  M menu`, W / 2, H - 22);
   else drawTouchControls();
 }
@@ -1384,16 +1614,16 @@ function render(dt) {
   // world space: y up, metres
   ctx.setTransform(DPR * scale, 0, 0, -DPR * scale, DPR * (W * 0.35 - camX * scale), DPR * groundY);
   LW = Math.max(0.07, 2.5 / scale);
-  drawTrail(lastTrail, 'rgba(29,53,87,0.18)');
+  drawTrail(lastTrail, 'rgba(29,53,87,0.18)', true);
   drawTrail(trail, 'rgba(29,53,87,0.45)');
   if (state === 'aim' || state === 'charging') {
     // aim guide
     const d = aimDir();
-    ctx.setLineDash([0.3, 0.3]); ctx.strokeStyle = 'rgba(29,53,87,0.5)'; ctx.lineWidth = 0.08;
+    ctx.setLineDash([0.3, 0.3]); ctx.strokeStyle = NIGHT ? 'rgba(255,240,180,0.7)' : 'rgba(29,53,87,0.5)'; ctx.lineWidth = 0.08;
     ctx.beginPath(); ctx.moveTo(PIVOT.x + d.x * 2.2, PIVOT.y + d.y * 2.2); ctx.lineTo(PIVOT.x + d.x * 6, PIVOT.y + d.y * 6); ctx.stroke();
     ctx.setLineDash([]);
   }
-  const stuck = tree.plantX !== undefined && (state === 'planted' || (state === 'result' && result.type !== 'crash'));
+  const stuck = !P.roll && tree.plantX !== undefined && (state === 'planted' || (state === 'result' && result.type !== 'crash'));
   ctx.save();
   if (stuck) {
     // hide the buried end: clip to the air above the terrain around the plant point
@@ -1405,13 +1635,14 @@ function render(dt) {
   const mood = state === 'aim' || state === 'charging' ? 'aim'
     : state === 'crashed' || (result && (result.type === 'crash' || result.type === 'upside')) ? 'crash'
     : state === 'planted' || state === 'result' ? 'happy' : 'fly';
-  drawTree(mood);
+  drawThing(mood);
   ctx.restore();
   if (stuck) {
     // snow heaped around the planted trunk
     const my = groundH(tree.plantX), ma = tree.plantSlope;
-    shape('#f8fbff', () => ctx.ellipse(tree.plantX, my, 0.6, 0.22, ma, 0, Math.PI), false);
-    ctx.beginPath(); ctx.ellipse(tree.plantX, my, 0.6, 0.22, ma, 0, Math.PI);
+    const hw = 0.6 * (thingKey === 'spruce' ? 1.8 : thingKey === 'sprout' ? 0.5 : 1);
+    shape(TH.heap, () => ctx.ellipse(tree.plantX, my, hw, 0.22, ma, 0, Math.PI), false);
+    ctx.beginPath(); ctx.ellipse(tree.plantX, my, hw, 0.22, ma, 0, Math.PI);
     ctx.lineWidth = LW; ctx.strokeStyle = OUTLINE; ctx.stroke();
   }
   drawCannon();
