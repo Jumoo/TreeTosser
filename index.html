@@ -851,7 +851,8 @@ const THEME = {
          snow: ['#dce7f4', '#8ea7c6'], edge: '#7d96b8', heap: '#dce7f4', hint: '#b8c7da' },
 };
 let TH = THEME.day, NIGHT = false, flashT = 99;
-const stars = Array.from({ length: 140 }, (_, i) => ({ x: Math.random(), y: Math.random() * 0.7, r: 0.6 + Math.random() * 1.4, p: Math.random() * 6 }));
+// a handful of big, slow-twinkling stars (kept clear of the moon)
+const stars = [{ x: 0.12, y: 0.12, r: 9, p: 0 }, { x: 0.3, y: 0.3, r: 6, p: 2.1 }, { x: 0.5, y: 0.08, r: 8, p: 4.2 }, { x: 0.64, y: 0.34, r: 6, p: 1.3 }, { x: 0.93, y: 0.42, r: 7, p: 3.3 }];
 const BULB = ['#ff4d6d', '#ffd166', '#4dabf7', '#80ed99', '#f783ac'];
 // A glowing light at night (world coords). i staggers the twinkle.
 function glow(x, y, r, col, i = 0, k = 1) {
@@ -1072,10 +1073,14 @@ function drawBackground(dt) {
   if (NIGHT) {
     // stars and the moon
     const now = performance.now() / 1000;
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = '#fff8dc';
     for (const st of stars) {
-      ctx.globalAlpha = 0.45 + 0.55 * Math.abs(Math.sin(now * 0.8 + st.p));
-      ctx.beginPath(); ctx.arc(st.x * W, st.y * groundY, st.r, 0, Math.PI * 2); ctx.fill();
+      // four-pointed sparkle that slowly breathes
+      const k = 0.8 + 0.2 * Math.sin(now * 0.7 + st.p), x = st.x * W, y = st.y * groundY * 0.8, r = st.r * k;
+      ctx.globalAlpha = 0.75 + 0.25 * k;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, rr = i % 2 ? r * 0.28 : r * 1.6; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+      ctx.closePath(); ctx.fill();
     }
     ctx.globalAlpha = 1;
     const mx = W * 0.8, my = H * 0.18, mg = ctx.createRadialGradient(mx, my, 30, mx, my, 140);
