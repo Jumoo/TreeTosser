@@ -305,7 +305,7 @@ function startDaily() {
   if (d.done) { shareScore(dailyShareText(d)).then(m => { if (m) dailyMsg = { text: m, t: 0 }; }); return; }
   const seed = hashStr('tree-tosser|' + d.day), r = mulberry32(seed);
   terr = [r() * 6.28, r() * 6.28, r() * 6.28];
-  thingKey = THING_KEYS[Math.floor(r() * THING_KEYS.length)]; P = THINGS[thingKey];
+  thingKey = 'tree'; P = THINGS.tree;   // the daily is always the classic tree
   daily = true; mode = 'target';
   round = { shots: d.shots.slice(), total: d.shots.reduce((a, b) => a + b, 0) };
   reset();
