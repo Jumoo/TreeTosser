@@ -64,6 +64,8 @@
   #skyRow button.on { background: #ffd166; }
   #soundBtn { position: fixed; left: 14px; bottom: 40px; background: #fff; font-size: 16px; padding: 4px 10px; border-width: 3px; border-radius: 12px; box-shadow: 0 4px 0 #1d3557; }
   .touch #soundBtn { left: auto; right: 12px; bottom: 12px; }
+  #tiltBtn { right: 70px; bottom: 12px; left: auto; }
+  .onmenu #tiltBtn { top: 14px; bottom: auto; right: auto; left: 14px; }
   .onmenu #soundBtn { left: auto; right: 14px; top: 14px; bottom: auto; }
   #tuneBtn { position: fixed; right: 18px; bottom: 50px; background: #ffd166; display: none; }
   #tuneWrap { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(29,53,87,0.45); }
@@ -93,6 +95,7 @@
   <button class="chunky" type="submit" style="background:#52b788">Save</button><button class="chunky" type="button" id="nameSkip" style="background:#fff">Skip</button></form>
 <div id="rotate"><div class="ph">📱</div><div>Turn your phone sideways<br>to toss some trees</div></div>
 <button id="thingBtn" class="chunky" title="What to fire (Q / E)"></button>
+<button id="tiltBtn" class="chunky tbtn" title="Steer the spin by tilting your phone">📱 Tilt off</button>
 <button id="soundBtn" class="chunky" title="Sound on / off (N)">🔊</button>
 <button id="modeBtn" class="chunky" title="Back to the menu (M)">☰ Menu</button>
 <div id="tuneWrap"><div id="tune"><h2>NERDY THINGS</h2><div id="skyRow">Sky: <button class="chunky" data-sky="auto">🕓 Auto</button><button class="chunky" data-sky="day">☀️ Day</button><button class="chunky" data-sky="night">🌙 Night</button></div><div id="tuneRows"></div>
@@ -128,6 +131,7 @@ const CFG = {
   targetRadius: 30,       // target mode: points fall to 0 this many metres from the target
   perfectTilt: 8,         // degrees from upright for PERFECT
   standTilt: 25,          // degrees from upright that still stands
+  tiltSens: 1,            // phone tilt steering strength (negative = reversed)
 };
 const DEFAULTS = { ...CFG };
 const TUNE = [
@@ -136,6 +140,7 @@ const TUNE = [
   ['launchSpin', 'Launch spin', 0, 5, 0.1, 'Launch'],
   ['playerTorque', 'Arrow-key spin', 1, 20, 0.5, 'Spin & control'],
   ['controlFalloff', 'Control falloff', 5, 80, 1, 'Spin & control'],
+  ['tiltSens', 'Phone tilt (− = flip)', -3, 3, 0.1, 'Spin & control'],
   ['wobbleBase', 'Buffeting at rest', 0, 2, 0.05, 'Spin & control'],
   ['wobbleSpeed', 'Buffeting: speed', 5, 60, 1, 'Spin & control'],
   ['wobbleDist', 'Buffeting: distance', 20, 500, 10, 'Spin & control'],
@@ -365,7 +370,7 @@ function fire() {
   phases = [0, 0, 0].map(() => rnd() * Math.PI * 2);
   if (daily) { const d = loadDaily(); d.shots = [...round.shots, 0]; saveDaily(d); }   // no do-overs: a quit counts as 0
   lastTrail = trail; trail = [];
-  tree.th0 = tree.th; stunt.n = 0; stunt.t = 99; touch.spin.clear();
+  tree.th0 = tree.th; stunt.n = 0; stunt.t = 99; touch.spin.clear(); tilt.zero = tilt.v;   // however you're holding it now is level
   state = 'flight'; sfx.fire(power);
   const mx = PIVOT.x + d.x * 1.9, my = PIVOT.y + d.y * 1.9;
   for (let i = 0; i < 22; i++) {
@@ -474,7 +479,7 @@ function update(dt) {
     tree.x += tree.vx * dt; tree.y += tree.vy * dt;
     tree.t += dt;
 
-    const input = Math.max(-1, Math.min(1, (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0) + touchSpin())); // right = clockwise
+    const input = Math.max(-1, Math.min(1, (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0) + touchSpin() + tiltInput())); // right = clockwise
     tree.control = 1 / (1 + sp / CFG.controlFalloff);
     tree.wobble = CFG.wobbleBase * P.wobble * (1 + (sp / CFG.wobbleSpeed) ** 2) * (1 + Math.max(0, tree.x) / CFG.wobbleDist);
     const alpha = input * CFG.playerTorque * P.torque * tree.control
@@ -828,6 +833,30 @@ function endTouch(e) {
 }
 cvs.addEventListener('pointerup', endTouch);
 cvs.addEventListener('pointercancel', endTouch);
+// Tilt steering (phones): turn the phone like a steering wheel. Gravity is read from the motion
+// sensor and turned into "how far is the screen's right edge tipped down", zeroed when you fire.
+const tilt = { on: false, v: 0, zero: 0, have: false };
+try { tilt.on = isTouch && localStorage.getItem('treetoss.tilt') === 'on'; } catch { }
+addEventListener('devicemotion', e => {
+  const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
+  const a = rad(screen.orientation?.angle ?? window.orientation ?? 0);
+  tilt.v = Math.max(-1, Math.min(1, -(g.x * Math.cos(a) - g.y * Math.sin(a)) / 9.81));
+  tilt.have = true;
+});
+function tiltInput() {
+  if (!tilt.on || !tilt.have) return 0;
+  const d = tilt.v - tilt.zero;
+  if (Math.abs(d) < 0.04) return 0;                       // dead zone for shaky hands
+  return Math.max(-1, Math.min(1, (d - Math.sign(d) * 0.04) / 0.3 * CFG.tiltSens));   // ~20 degrees = full spin
+}
+async function toggleTilt() {
+  if (!tilt.on && typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) {
+    let ok = false; try { ok = await DeviceMotionEvent.requestPermission() === 'granted'; } catch { }   // iPhone asks once
+    if (!ok) { tilt.msgT = performance.now(); return; }
+  }
+  tilt.on = !tilt.on; tilt.zero = tilt.v;
+  try { localStorage.setItem('treetoss.tilt', tilt.on ? 'on' : 'off'); } catch { }
+}
 const touchSpin = () => { let t = 0; for (const v of touch.spin.values()) t += v; return Math.sign(t); };
 
 addEventListener('keyup', e => {
@@ -1233,7 +1262,7 @@ function drawTouchControls() {
     fireBtn = { x: -999, y: -999, r: 0 };
   }
   if (state === 'flight') {
-    const s = touchSpin();
+    const ti = tiltInput(), s = touchSpin() || (Math.abs(ti) > 0.15 ? Math.sign(ti) : 0);
     pad(110, groundY - 120, 64, '⟲', s < 0, '#4dabf7');
     pad(W - 110, groundY - 120, 64, '⟳', s > 0, '#4dabf7');
   }
@@ -1297,6 +1326,11 @@ document.getElementById('shareBtn').addEventListener('click', async e => {
 // Touch-only HTML buttons, shown when they apply
 let nameBoxOpen = false;
 function syncButtons() {
+  const tlb = document.getElementById('tiltBtn'), tlTxt = performance.now() - (tilt.msgT || -1e9) < 2500 ? '📱 Motion not allowed' : tilt.on ? '📱 Tilt on' : '📱 Tilt off';
+  if (tlb.textContent !== tlTxt) tlb.textContent = tlTxt;
+  tlb.style.background = tilt.on ? '#ffd166' : '#fff';
+  const tlShow = isTouch && (state === 'menu' || state === 'aim') ? 'block' : 'none';
+  if (tlb.style.display !== tlShow) tlb.style.display = tlShow;
   const tb = document.getElementById('thingBtn');
   const tLabel = daily ? `${P.icon} Today: ${P.name}` : `${isTouch ? '' : '◀ Q  '}${P.icon} ${P.name}${isTouch ? '  ▶' : '  E ▶'}`;
   if (tb.textContent !== tLabel) tb.textContent = tLabel;
@@ -1321,6 +1355,7 @@ document.querySelectorAll('#skyRow button').forEach(b => b.addEventListener('cli
 }));
 syncSky();
 document.getElementById('thingBtn').addEventListener('click', e => { cycleThing(1); sfx.click(); e.currentTarget.blur(); });
+document.getElementById('tiltBtn').addEventListener('click', async e => { const b = e.currentTarget; await toggleTilt(); b.blur(); });
 document.getElementById('soundBtn').addEventListener('click', e => { sfx.toggle(); e.currentTarget.blur(); });
 document.getElementById('newBtn').addEventListener('click', e => { reset(); e.target.blur(); });
 document.getElementById('hintBtn').addEventListener('click', e => {
@@ -1436,7 +1471,7 @@ function drawMenu() {
   const rows = Math.max(3, Math.min(BOARD_SIZE, Math.floor((H - boardY - 60) / 24)));
   if (menuSel !== 'daily') drawBoard(menuSel, W / 2, boardY, Math.min(rows, stacked ? BOARD_SIZE : 5));
   ctx.fillStyle = TH.hint; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText(isTouch ? 'Drag up / down to aim  ·  hold 🔥 for power  ·  hold left / right of the screen to spin'
+  ctx.fillText(isTouch ? 'Drag up / down to aim  ·  hold 🔥 for power  ·  hold left / right of the screen to spin (or turn on 📱 Tilt and steer)'
     : 'In game: ↑ ↓ aim  ·  hold SPACE for power  ·  ← → spin the tree  ·  Esc new tree  ·  Q / E what to fire  ·  M menu  ·  S nerdy things  ·  N sound', W / 2, H - 22);
 }
 
