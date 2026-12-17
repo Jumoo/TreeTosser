@@ -1196,12 +1196,10 @@ function drawMenu() {
     ctx.fillText(c.bestTxt, 0, -c.h / 2 + 170 * s);
     ctx.restore();
   }
-  const by = menuCards[menuCards.length - 1].y + ch + 42;
-  const rows = Math.max(3, Math.min(BOARD_SIZE, Math.floor((H - by - 90) / 24)));
-  if (menuSel !== 'daily') drawBoard(menuSel, W / 2, by + 40, Math.min(rows, stacked ? BOARD_SIZE : 5));
-  ctx.globalAlpha = 0.55 + 0.45 * Math.cos(t * Math.PI / 1.1);
-  textOut(isTouch ? 'Tap a mode to play' : 'Click a mode or press SPACE to play', W / 2, by, 22, '#fff', 'center');
-  ctx.globalAlpha = 1;
+  // under the cards: a gap, then the high scores; the controls sit at the bottom of the screen
+  const boardY = menuCards[menuCards.length - 1].y + ch + 60;
+  const rows = Math.max(3, Math.min(BOARD_SIZE, Math.floor((H - boardY - 60) / 24)));
+  if (menuSel !== 'daily') drawBoard(menuSel, W / 2, boardY, Math.min(rows, stacked ? BOARD_SIZE : 5));
   ctx.fillStyle = '#5c6f82'; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
   ctx.fillText(isTouch ? 'Drag up / down to aim  ·  hold 🔥 for power  ·  hold left / right of the screen to spin'
     : 'In game: ↑ ↓ aim  ·  hold SPACE for power  ·  ← → spin the tree  ·  Esc new tree  ·  M back to this menu  ·  S nerdy things  ·  N sound', W / 2, H - 22);
