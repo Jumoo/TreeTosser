@@ -911,10 +911,34 @@ function shareable() {
   if (state !== 'result' || !result || result.entry?.editing) return false;
   return mode === 'target' ? roundOver() && round.total > 0 : result.mult > 0;
 }
+// Silly share lines, one picked at random per share
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const DAILY_LINES = [
+  'Same trees. Same wind. Different levels of shame.',
+  'Everyone gets the same trees today. Mine mostly went in upside down.',
+  'I have launched today\'s trees. The neighbours have questions.',
+  'Today\'s forest has been fired. Your turn to embarrass yourself.',
+  'Five trees, one chance, zero health and safety.',
+  'The daily trees have been yeeted. Beat me, I dare you.',
+];
+const TARGET_LINES = [
+  n => `I scored ${n} in Tree Tosser and only frightened one reindeer.`,
+  n => `${n} points of festive, aerodynamic tree violence.`,
+  n => `I tossed five Christmas trees at a target and scored ${n}. My mum is very proud.`,
+  n => `${n} points. The trees did not consent.`,
+  n => `Five trees. ${n} points. One very confused garden centre.`,
+];
+const DISTANCE_LINES = [
+  (m, f) => `I fired a Christmas tree ${m} m and it landed the right way up. Put that on my CV.`,
+  (m, f) => `${m} m. The tree is fine. Probably.`,
+  (m, f) => `I launched a Norway spruce ${m} m${f ? ` (with ${f} backflip${f > 1 ? 's' : ''})` : ''} and stuck the landing.`,
+  (m, f) => `${m} m of airborne festive cheer. The star stayed on.`,
+  (m, f) => `My Christmas tree flew ${m} m. Yours is just standing in the corner, isn't it?`,
+];
 const shotEmoji = s => s >= 200 ? '🟩' : s >= 100 ? '🟨' : s > 0 ? '🟧' : '⬛';
 function dailyShareText(d) {
   const total = d.shots.reduce((a, b) => a + b, 0), st = loadStreak();
-  return `🎄 Tree Tosser Daily #${dayNum(d.day)}: ${total} pts\n${d.shots.map(shotEmoji).join('')}${st.n > 1 && st.last === d.day ? `  🔥 ${st.n} day streak` : ''}\nSame trees, same wind for everyone today. Can you beat me?`;
+  return `🎄 Tree Tosser Daily #${dayNum(d.day)}: ${total} pts\n${d.shots.map(shotEmoji).join('')}${st.n > 1 && st.last === d.day ? `  🔥 ${st.n} day streak` : ''}\n${pick(DAILY_LINES)}`;
 }
 async function shareScore(text) {
   try { if (navigator.share) { await navigator.share({ title: 'Tree Tosser', text, url: SITE }); return ''; } }
@@ -924,9 +948,8 @@ async function shareScore(text) {
 }
 function shareText() {
   if (daily) return dailyShareText(loadDaily());
-  if (mode === 'target') return `🎄 I scored ${round.total} points in Tree Tosser (${round.shots.join(' + ')}). Can you beat it?`;
-  const flips = result.flips ? ` with ${result.flips} flip${result.flips > 1 ? 's' : ''}` : '';
-  return `🎄 I fired a Christmas tree ${result.dist.toFixed(1)} m${flips} and landed it upright: ${result.score.toFixed(1)} points in Tree Tosser. Can you beat it?`;
+  if (mode === 'target') return `🎄 ${pick(TARGET_LINES)(round.total)}`;
+  return `🎄 ${pick(DISTANCE_LINES)(result.dist.toFixed(1), result.flips)}\nTree Tosser: ${result.score.toFixed(1)} pts`;
 }
 document.getElementById('shareBtn').addEventListener('click', async e => {
   const btn = e.currentTarget;
