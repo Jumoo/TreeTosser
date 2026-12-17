@@ -5,6 +5,8 @@ landing them the right way up.
 
 Play it at **https://tosser.jumoo.co.uk**.
 
+![A Christmas tree mid-flip over the snow, heading for the 96 m target, with a STUNT BONUS popup](docs/screenshot.png)
+
 ## How to play
 
 - **↑ ↓** set the angle.
@@ -30,3 +32,7 @@ python -m http.server 8123
 ```
 
 Then go to http://localhost:8123.
+
+## Licence
+
+[MIT](LICENSE)
