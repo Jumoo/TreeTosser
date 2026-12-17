@@ -1,0 +1,32 @@
+# Tree Tosser
+
+A browser game about firing Christmas trees out of a netting machine and
+landing them the right way up.
+
+Play it at **https://tosser.jumoo.co.uk**.
+
+## How to play
+
+- **↑ ↓** set the angle.
+- **Hold Space** and let go to fire. The power meter swings up and down while you hold it.
+- **← →** spin the tree in flight. The faster and further it goes, the harder it is to control.
+- Land trunk-first and square to the slope to plant it. Star-first sticks too, but scores nothing.
+
+### Modes
+
+- **Target**: five rounds, each with a target distance. Points for how close
+  you land, how cleanly you land, and how far the target is.
+- **Distance**: score the distance you reach, plus a stunt bonus for full flips.
+
+Scores and the leaderboard are kept in your browser's local storage.
+**Nerdy Things** on the title screen has sliders for the physics.
+
+## Running it locally
+
+It is one HTML file with no build step. Serve the folder and open it:
+
+```
+python -m http.server 8123
+```
+
+Then go to http://localhost:8123.

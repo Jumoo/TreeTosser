@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tree Tosser</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #8fd0f5; font-family: "Trebuchet MS", system-ui, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #modeBtn { position: fixed; right: 14px; bottom: 40px; background: #fff; font-size: 15px; padding: 6px 16px; border-width: 3px; border-radius: 12px; box-shadow: 0 4px 0 #1d3557; }
+  .chunky { font: bold 18px "Trebuchet MS", sans-serif; padding: 10px 22px; border: 4px solid #1d3557; border-radius: 16px;
+    color: #1d3557; cursor: pointer; box-shadow: 0 6px 0 #1d3557; transition: transform .08s, box-shadow .08s; }
+  .chunky:hover { transform: translateY(-2px); box-shadow: 0 8px 0 #1d3557; }
+  .chunky:active { transform: translateY(4px); box-shadow: 0 2px 0 #1d3557; }
+  #tuneBtn { position: fixed; right: 18px; bottom: 50px; background: #ffd166; display: none; }
+  #tuneWrap { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(29,53,87,0.45); }
+  #tune { width: min(940px, calc(100vw - 32px)); max-height: calc(100vh - 60px); display: flex; flex-direction: column;
+    background: #fdf8ec; border: 5px solid #1d3557; border-radius: 28px; box-shadow: 0 12px 0 #1d3557; color: #1d3557; }
+  #tune h2 { margin: 0; padding: 12px 0 2px; text-align: center; font-size: 42px; letter-spacing: 2px; color: #ffd166;
+    -webkit-text-stroke: 3px #1d3557; paint-order: stroke fill; text-shadow: 0 4px 0 #1d3557; }
+  #tuneRows { overflow-y: auto; padding: 0 30px 14px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 40px; align-items: start; }
+  @media (max-width: 720px) { #tuneRows { grid-template-columns: 1fr; } }
+  #tune h4 { margin: 14px 0 2px; font-size: 15px; text-transform: uppercase; letter-spacing: 1px; color: #e63946; border-bottom: 3px dashed #e6394655; padding-bottom: 4px; }
+  #tune label { display: grid; grid-template-columns: 150px 1fr 58px; align-items: center; gap: 10px; margin: 7px 0 0; font-weight: bold; font-size: 14px; }
+  #tune .v { text-align: center; background: #1d3557; color: #ffd166; border-radius: 10px; padding: 2px 0; font-size: 14px; }
+  #tune input[type=range] { -webkit-appearance: none; appearance: none; height: 14px; border-radius: 8px;
+    background: #ffe7a8; border: 3px solid #1d3557; margin: 0; min-width: 0; }
+  #tune input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; border-radius: 50%; background: #e63946; border: 4px solid #1d3557; cursor: pointer; }
+  #tune input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: #e63946; border: 4px solid #1d3557; cursor: pointer; }
+  #tune .btns { display: flex; justify-content: center; gap: 18px; padding: 14px 0 22px; border-top: 3px solid #1d355722; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<button id="tuneBtn" class="chunky" title="Nerdy things (S)">🤓 Nerdy Things</button>
+<button id="modeBtn" class="chunky" title="Back to the menu (M / Esc)">☰ Menu</button>
+<div id="tuneWrap"><div id="tune"><h2>NERDY THINGS</h2><div id="tuneRows"></div>
+  <div class="btns"><button id="tuneReset" class="chunky" style="background:#fff">↺ Reset</button><button id="tuneDone" class="chunky" style="background:#52b788">✔ Done</button></div></div></div>
+<script>
+// ---------------------------------------------------------------------------
+// Tunable mechanics. Units: metres, seconds, radians (tilts in degrees).
+// ---------------------------------------------------------------------------
+const CFG = {
+  gravity: 9.8,
+  airDrag: 0.0025,        // quadratic drag coefficient, scaled by the tree's orientation below
+  dragTipFirst: 0.6,      // drag multiplier flying tip-first (streamlined)
+  dragSideOn: 2.2,        // drag multiplier flying side-on (a big bushy sail)
+  dragTrunkFirst: 1.3,    // drag multiplier flying trunk-first (bushy end catches the air)
+  weathervane: 0.0008,    // airflow swings the bushy top round to trail behind (x airspeed^2)
+  windMax: 6,             // steady wind per throw, random in +/- this (m/s, + = tailwind)
+  snow: 1000,             // number of falling snowflakes
+  windGust: 5,            // gusts on top of the steady wind (m/s)
+  minSpeed: 14,           // launch speed at 0% power (m/s)
+  maxSpeed: 75,           // launch speed at 100% power (m/s)
+  powerCycle: 1.4,        // seconds for the power meter to go 0 -> 1 -> 0
+  launchSpin: 1.6,        // initial spin at full power (rad/s, random direction)
+  playerTorque: 7,        // spin acceleration from arrow keys at zero speed (rad/s^2)
+  controlFalloff: 22,     // speed (m/s) at which arrow-key control is halved
+  wobbleBase: 0.3,        // random spin buffeting at rest (rad/s^2)
+  wobbleSpeed: 18,        // buffeting grows with (speed / this)^2
+  wobbleDist: 80,         // buffeting doubles every this many metres travelled
+  spinGrowth: 0.012,      // existing spin feeds itself, scaled by speed
+  angularDamping: 0.25,   // natural spin decay
+  slopeAlign: 1,          // 1 = must land square to the slope, 0 = must land vertical
+  hilliness: 1,           // scales the height of the hills
+  flipBonus: 50,          // stunt bonus: points for the 1st full flip, 2nd is worth 2x, 3rd 3x...
+  targetRadius: 30,       // target mode: points fall to 0 this many metres from the target
+  perfectTilt: 8,         // degrees from upright for PERFECT
+  standTilt: 25,          // degrees from upright that still stands
+};
+const DEFAULTS = { ...CFG };
+const TUNE = [
+  ['minSpeed', 'Min launch speed', 5, 40, 1, 'Launch'],
+  ['maxSpeed', 'Max launch speed', 20, 120, 1, 'Launch'],
+  ['launchSpin', 'Launch spin', 0, 5, 0.1, 'Launch'],
+  ['playerTorque', 'Arrow-key spin', 1, 20, 0.5, 'Spin & control'],
+  ['controlFalloff', 'Control falloff', 5, 80, 1, 'Spin & control'],
+  ['wobbleBase', 'Buffeting at rest', 0, 2, 0.05, 'Spin & control'],
+  ['wobbleSpeed', 'Buffeting: speed', 5, 60, 1, 'Spin & control'],
+  ['wobbleDist', 'Buffeting: distance', 20, 500, 10, 'Spin & control'],
+  ['spinGrowth', 'Spin runaway', 0, 0.05, 0.001, 'Spin & control'],
+  ['angularDamping', 'Spin damping', 0, 2, 0.05, 'Spin & control'],
+  ['slopeAlign', 'Square to slope', 0, 1, 0.05, 'Landing & hills'],
+  ['hilliness', 'Hilliness', 0, 3, 0.1, 'Landing & hills'],
+  ['targetRadius', 'Scoring radius (m)', 3, 60, 1, 'Target mode'],
+  ['flipBonus', 'Stunt bonus (pts)', 0, 200, 5, 'Stunts'],
+  ['perfectTilt', 'Perfect tilt (deg)', 1, 30, 1, 'Landing & hills'],
+  ['standTilt', 'Stand tilt (deg)', 5, 60, 1, 'Landing & hills'],
+  ['airDrag', 'Air drag', 0, 0.01, 0.0005, 'Air & wind'],
+  ['dragTipFirst', 'Drag: tip first (x)', 0.1, 3, 0.1, 'Air & wind'],
+  ['dragSideOn', 'Drag: side on (x)', 0.1, 5, 0.1, 'Air & wind'],
+  ['dragTrunkFirst', 'Drag: trunk first (x)', 0.1, 3, 0.1, 'Air & wind'],
+  ['weathervane', 'Weathervane', 0, 0.005, 0.0001, 'Air & wind'],
+  ['windMax', 'Steady wind max', 0, 20, 0.5, 'Air & wind'],
+  ['windGust', 'Gust strength', 0, 15, 0.5, 'Air & wind'],
+  ['snow', 'Snowfall (flakes)', 0, 1200, 10, 'Effects'],
+  ['gravity', 'Gravity', 3, 20, 0.1, 'Air & wind'],
+];
+
+const BASE_SCALE = 24;            // px per metre when not zoomed out
+const PIVOT = { x: 0, y: 2.4 };   // netting machine barrel pivot
+const ANGLE_MIN = 15, ANGLE_MAX = 65;
+const TRUNK_BOTTOM = -1.45;
+// Collision hull of the tree in local coords (y up, origin = centre of mass)
+const TREE_PTS = [[0, TRUNK_BOTTOM], [-0.95, -1.0], [0.95, -1.0], [-0.75, -0.35], [0.75, -0.35],
+                  [-0.52, 0.35], [0.52, 0.35], [0, 1.75]];
+const STEP = 1 / 120;
+const TIP = 1.75;
+const PLANT_DEPTH = 0.35;      // how far the trunk sinks into the snow on a good landing
+
+const cvs = document.getElementById('c'), ctx = cvs.getContext('2d');
+let W, H, DPR, groundY;
+function resize() {
+  DPR = window.devicePixelRatio || 1; W = innerWidth; H = innerHeight;
+  cvs.width = W * DPR; cvs.height = H * DPR; groundY = H - 90;
+}
+addEventListener('resize', resize); resize();
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+let state = 'aim';     // aim | charging | flight | planted | crashed | result
+let aimDeg = 40, power = 0, chargeT = 0;
+let tree, camX = 0, scale = BASE_SCALE, prevCamPx = 0;
+let trail = [], lastTrail = [], particles = [], result = null, settleT = 0;
+let phases = [0, 0, 0];
+const wind = { base: 0, now: 0, t: 0, phases: [0, 0, 0] };
+function newWind() {
+  wind.base = (Math.random() * 2 - 1) * CFG.windMax;
+  wind.phases = [0, 0, 0].map(() => Math.random() * Math.PI * 2);
+}
+// Gusts: slow swell plus sharper bursts, roughly [-1, 1]
+const gustNoise = t => 0.55 * Math.sin(t * 0.25 + wind.phases[0]) + 0.35 * Math.sin(t * 0.53 + wind.phases[1]) + 0.1 * Math.sin(t * 1.3 + wind.phases[2]);
+let best = null;
+try { best = JSON.parse(localStorage.getItem('treetoss.best') || 'null'); } catch { }
+const keys = {};
+
+// Target mode: a round of TREES_PER_ROUND throws at random distances, scored on how close they land
+const TREES_PER_ROUND = 5, TARGET_MIN = 40, TARGET_MAX = 250;
+const LANDING_MULT = { perfect: 2, stand: 1, upside: 0.25, crash: 0.25 };
+let mode = 'target';
+try { mode = localStorage.getItem('treetoss.mode') || 'target'; } catch { }
+let resultT = 0;   // seconds since the result came up
+let bannerT = 0;   // seconds since the current round's tree was loaded
+let target = 0, round = { shots: [], total: 0 }, bestRound = 0;
+try { bestRound = +localStorage.getItem('treetoss.bestRound') || 0; } catch { }
+const roundOver = () => round.shots.length >= TREES_PER_ROUND;
+// Hint: predict roughly what power reaches the target at the current angle, by simulating the
+// flight as a point that tumbles naturally (trunk first, steady wind, no gusts).
+let showHints = true;
+try { showHints = localStorage.getItem('treetoss.hints') !== 'off'; } catch { }
+function predictRange(p, angleDeg) {
+  const a = rad(angleDeg), sp = CFG.minSpeed + (CFG.maxSpeed - CFG.minSpeed) * p;
+  let x = PIVOT.x - Math.cos(a) * 0.5, y = PIVOT.y - Math.sin(a) * 0.5, vx = Math.cos(a) * sp, vy = Math.sin(a) * sp;
+  const dt = 1 / 60, k = CFG.airDrag * CFG.dragTrunkFirst, w = Math.round(wind.now * 4) / 4;
+  for (let t = 0; t < 60; t += dt) {
+    const rx = vx - w, rs = Math.hypot(rx, vy);
+    vx += -k * rs * rx * dt; vy += (-CFG.gravity - k * rs * vy) * dt;
+    x += vx * dt; y += vy * dt;
+    if (t > 0.25 && vy < 0 && y + TRUNK_BOTTOM <= groundH(x)) return x;
+  }
+  return x;
+}
+let hintCache = { key: '', power: null };
+function hintPower() {
+  const key = `${aimDeg.toFixed(1)}|${target}|${Math.round(wind.now * 4)}|${CFG.minSpeed}|${CFG.maxSpeed}|${CFG.airDrag}|${CFG.dragTrunkFirst}|${CFG.gravity}`;
+  if (key !== hintCache.key) {
+    let p = null;
+    if (predictRange(1, aimDeg) >= target && predictRange(0, aimDeg) <= target) {
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 14; i++) { const mid = (lo + hi) / 2; if (predictRange(mid, aimDeg) < target) lo = mid; else hi = mid; }
+      p = (lo + hi) / 2;
+    } else p = predictRange(1, aimDeg) < target ? 'far' : 'near';
+    hintCache = { key, power: p };
+  }
+  return hintCache.power;
+}
+
+// Longer targets are harder, so they pay more: x1 at TARGET_MIN, +1 for every extra 100 m
+const difficulty = t => Math.round((1 + (t - TARGET_MIN) / 100) * 10) / 10;
+
+function newTarget() { target = Math.round(TARGET_MIN + Math.random() * (TARGET_MAX - TARGET_MIN)); }
+function setMode(m) {
+  mode = m; try { localStorage.setItem('treetoss.mode', m); } catch { }
+  round = { shots: [], total: 0 }; reset();
+}
+// Title screen
+let menuSel = 'distance', menuT = 0, menuCards = [];
+const TAGLINES = [
+  'Plant it. Don\'t faceplant it.',
+  'Festive firs. Frankly unsafe speeds.',
+  'Health and safety have left the chat.',
+  'It\'s not a cannon, it\'s a netting machine. Officially.',
+  'Pointy end up. Every time. Ideally.',
+  'Rockin\' around the Christmas tree... at 75 m/s.',
+  'No reindeer were harmed. Several pines were.',
+];
+let tagline = TAGLINES[0];
+function goMenu() { reset(); state = 'menu'; menuSel = mode; menuT = 0; tagline = TAGLINES[Math.floor(Math.random() * TAGLINES.length)]; }
+// Snow pool; CFG.snow decides how many are drawn. Bigger flakes fall faster (feel closer).
+const flakes = Array.from({ length: 1200 }, () => {
+  const near = Math.random() ** 3;
+  return { x: Math.random() * 3000, y: Math.random() * 1600, r: 1 + near * 3.5, s: 25 + near * 70 + Math.random() * 15, p: Math.random() * 6, a: 0.55 + near * 0.4 };
+});
+
+const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+const normAng = a => Math.atan2(Math.sin(a), Math.cos(a));
+const aimDir = () => ({ x: Math.cos(rad(aimDeg)), y: Math.sin(rad(aimDeg)) });
+
+function loadTree() {
+  const d = aimDir();
+  // Trunk-first, like a tree going through a netter
+  tree = { x: PIVOT.x - d.x * 0.5, y: PIVOT.y - d.y * 0.5, vx: 0, vy: 0, th: Math.atan2(-d.x, -d.y), om: 0, t: 0 };
+}
+function reset() {
+  if (mode === 'target') { if (roundOver()) round = { shots: [], total: 0 }; newTarget(); }
+  state = 'aim'; power = 0; result = null; settleT = 0; bannerT = 0; newWind(); loadTree();
+}
+reset();
+
+function fire() {
+  const d = aimDir();
+  const sp = CFG.minSpeed + (CFG.maxSpeed - CFG.minSpeed) * power;
+  loadTree();
+  tree.vx = d.x * sp; tree.vy = d.y * sp;
+  tree.om = (Math.random() < 0.5 ? -1 : 1) * CFG.launchSpin * power * (0.5 + Math.random() * 0.5);
+  phases = [0, 0, 0].map(() => Math.random() * Math.PI * 2);
+  lastTrail = trail; trail = [];
+  tree.th0 = tree.th; stunt.n = 0; stunt.t = 99;
+  state = 'flight';
+  const mx = PIVOT.x + d.x * 1.9, my = PIVOT.y + d.y * 1.9;
+  for (let i = 0; i < 22; i++) {
+    const a = rad(aimDeg) + (Math.random() - 0.5) * 1.2, s = 2 + Math.random() * 6;
+    particles.push({ x: mx, y: my, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.6 + Math.random() * 0.6, max: 1.2, r: 0.3 + Math.random() * 0.4, c: i % 3 ? '#e9ecef' : '#adb5bd', g: -1 });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Terrain: flat by the cannon, rolling hills that grow with distance
+// ---------------------------------------------------------------------------
+function groundH(x) {
+  if (x < 12) return 0;
+  const t = Math.min(1, (x - 12) / 30), env = t * t * (3 - 2 * t) * (1 + x / 250) * CFG.hilliness;
+  return env * (2.2 * (1 + Math.sin(x * 0.045 - 1.2)) + 1.2 * Math.sin(x * 0.11 + 0.5) + 3 * (1 + Math.sin(x * 0.023 + 2.0)) - 1.5);
+}
+const groundSlope = x => (groundH(x + 0.05) - groundH(x - 0.05)) / 0.1;
+// Tree angle (th) that stands square to the slope at x, blended towards vertical by slopeAlign
+const uprightAt = x => CFG.slopeAlign * Math.atan2(-groundSlope(x), 1);
+
+function snowBurst(x, n, speed) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.PI * (0.15 + Math.random() * 0.7), s = (0.3 + Math.random()) * speed;
+    particles.push({ x: x + (Math.random() - 0.5) * 1.5, y: groundH(x) + 0.1, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.5 + Math.random() * 0.7, max: 1.2, r: 0.15 + Math.random() * 0.3, c: '#ffffff', g: 1 });
+  }
+}
+
+// Buffeting: smooth pseudo-random signal in roughly [-1, 1]
+const noise = t => 0.6 * Math.sin(t * 1.3 + phases[0]) + 0.3 * Math.sin(t * 2.9 + phases[1]) + 0.2 * Math.sin(t * 5.7 + phases[2]);
+
+// Deepest point of the tree below the terrain (>0 = touching), and where it is
+function penetration() {
+  const c = Math.cos(tree.th), s = Math.sin(tree.th);
+  let best = { d: -Infinity, x: tree.x };
+  for (const [lx, ly] of TREE_PTS) {
+    const wx = tree.x + lx * c + ly * s, wy = tree.y - lx * s + ly * c;
+    const d = groundH(wx) - wy;
+    if (d > best.d) best = { d, x: wx };
+  }
+  return best;
+}
+function sitOnGround() { tree.y += penetration().d; }
+// Stick the tree in the ground by one end. anchor = local y of that end (trunk base or tip).
+function plant(x, anchor, depth, target) {
+  tree.vx = 0; tree.om *= 0.2;
+  tree.plantX = x; tree.anchor = anchor; tree.plantDepth = depth; tree.target = target;
+  tree.plantSlope = Math.atan(groundSlope(x));
+}
+// Full turns since launch (the tree leaves the netter trunk first, so it has to turn some anyway)
+const flipsSoFar = () => Math.floor(Math.abs(tree.th - tree.th0) / (Math.PI * 2));
+const flipPoints = n => CFG.flipBonus * n * (n + 1) / 2;
+const stunt = { n: 0, t: 99 };   // last flip count shown, and seconds since it popped
+
+function trunkBaseX() { return tree.x + TRUNK_BOTTOM * Math.sin(tree.th); }
+
+// ---------------------------------------------------------------------------
+// Update
+// ---------------------------------------------------------------------------
+function update(dt) {
+  const g = CFG.gravity;
+  wind.t += dt; bannerT += dt; resultT += dt; stunt.t += dt;
+  wind.now = wind.base + CFG.windGust * gustNoise(wind.t);
+  if (state === 'menu') { menuT += dt; loadTree(); }
+  else if (state === 'aim' || state === 'charging') {
+    if (keys.ArrowUp) aimDeg = Math.min(ANGLE_MAX, aimDeg + 40 * dt);
+    if (keys.ArrowDown) aimDeg = Math.max(ANGLE_MIN, aimDeg - 40 * dt);
+    if (state === 'charging') {
+      chargeT += dt;
+      const p = (chargeT % CFG.powerCycle) / CFG.powerCycle;
+      power = p < 0.5 ? p * 2 : 2 - p * 2;
+    }
+    loadTree();
+  } else if (state === 'flight') {
+    const sp = Math.hypot(tree.vx, tree.vy);
+    // Aerodynamics: drag depends on how the tree meets the air (velocity relative to the wind)
+    const rx = tree.vx - wind.now, ry = tree.vy, rs = Math.hypot(rx, ry) || 1e-6;
+    const ux = Math.sin(tree.th), uy = Math.cos(tree.th);           // trunk -> tip axis
+    const along = (ux * rx + uy * ry) / rs;                          // +1 tip first, 0 side on, -1 trunk first
+    const k = along * along;
+    tree.aero = along;
+    tree.cd = along >= 0 ? CFG.dragSideOn + (CFG.dragTipFirst - CFG.dragSideOn) * k
+                         : CFG.dragSideOn + (CFG.dragTrunkFirst - CFG.dragSideOn) * k;
+    const drag = CFG.airDrag * tree.cd * rs;
+    tree.vx += -drag * rx * dt;
+    tree.vy += (-g - drag * ry) * dt;
+    // Weathervane: the bushy top wants to trail, i.e. swing the axis towards -airflow
+    const cross = ux * (-ry / rs) - uy * (-rx / rs);                 // >0: target is counter-clockwise
+    const vane = -CFG.weathervane * rs * rs * cross;
+    tree.x += tree.vx * dt; tree.y += tree.vy * dt;
+    tree.t += dt;
+
+    const input = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0); // right = clockwise
+    tree.control = 1 / (1 + sp / CFG.controlFalloff);
+    tree.wobble = CFG.wobbleBase * (1 + (sp / CFG.wobbleSpeed) ** 2) * (1 + Math.max(0, tree.x) / CFG.wobbleDist);
+    const alpha = input * CFG.playerTorque * tree.control
+                + noise(tree.t) * tree.wobble
+                + vane
+                + tree.om * (CFG.spinGrowth * sp - CFG.angularDamping);
+    tree.om += alpha * dt;
+    tree.th += tree.om * dt;
+
+    if (flipsSoFar() > stunt.n) { stunt.n = flipsSoFar(); stunt.t = 0; }
+    if (!trail.length || tree.t - trail[trail.length - 1].t > 0.05) trail.push({ x: tree.x, y: tree.y, t: tree.t });
+
+    const pen = penetration();
+    if (tree.t > 0.25 && pen.d >= 0) {
+      tree.y += pen.d;
+      const bx = trunkBaseX();
+      tree.flips = flipsSoFar();   // before the angle is normalised below
+      tree.upright = uprightAt(bx);
+      tree.th = tree.upright + normAng(tree.th - tree.upright);
+      const tilt = deg(tree.th - tree.upright);
+      snowBurst(pen.x, 14 + Math.min(30, Math.abs(tree.vy) | 0), 3 + Math.abs(tree.vy) * 0.3);
+      tree.vy = 0;
+      // upside down: the star end hits first, close to straight into the slope
+      const tipX = tree.x + TIP * Math.sin(tree.th);
+      const flipUp = uprightAt(tipX);
+      const flipTilt = deg(normAng(tree.th - flipUp - Math.PI));
+      if (Math.abs(tilt) <= CFG.standTilt) {
+        state = 'planted';
+        result = { type: Math.abs(tilt) <= CFG.perfectTilt ? 'perfect' : 'stand', tilt };
+        plant(bx, TRUNK_BOTTOM, PLANT_DEPTH, tree.upright);
+      } else if (Math.abs(flipTilt) <= CFG.standTilt) {
+        state = 'planted';
+        result = { type: 'upside', tilt: 180 + flipTilt };
+        plant(tipX, TIP, 0.7, flipUp + Math.PI);
+        tree.th = tree.target + normAng(tree.th - tree.target);
+      } else {
+        state = 'crashed';
+        result = { type: 'crash', tilt };
+        tree.target = tree.upright + Math.sign(tilt || 1) * Math.PI / 2;
+      }
+    }
+  } else if (state === 'planted') {
+    // stuck in the snow: springy wobble round the buried end towards its resting angle
+    tree.om += (-60 * (tree.th - tree.target) - 5 * tree.om) * dt;
+    tree.th += tree.om * dt;
+    // buried end sunk plantDepth into the snow along the tree's axis
+    const ux = Math.sin(tree.th), uy = Math.cos(tree.th), k = Math.sign(tree.anchor) * tree.plantDepth - tree.anchor;
+    tree.x = tree.plantX + ux * k;
+    tree.y = groundH(tree.plantX) + uy * k;
+    const still = Math.abs(tree.om) < 0.05 && Math.abs(tree.th - tree.target) < 0.01;
+    settleT = still ? settleT + dt : 0;
+    if (settleT > 0.4) finish();
+  } else if (state === 'crashed') {
+    const dec = 0.9 * g * dt;
+    tree.vx = Math.abs(tree.vx) <= dec ? 0 : tree.vx - Math.sign(tree.vx) * dec;
+    tree.x += tree.vx * dt;
+    if (Math.abs(tree.vx) > 2 && Math.random() < 0.5) snowBurst(tree.x, 1, 1 + Math.abs(tree.vx) * 0.15);
+    {
+      tree.target = uprightAt(tree.x) * 1 + Math.sign(tree.target - tree.upright) * Math.PI / 2;
+      tree.upright = uprightAt(tree.x);
+      tree.th += (tree.target - tree.th) * Math.min(1, dt * 5);
+      sitOnGround();
+      const still = tree.vx === 0 && Math.abs(tree.target - tree.th) < 0.01;
+      settleT = still ? settleT + dt : 0;
+    }
+    if (settleT > 0.4) finish();
+  }
+
+  for (const p of particles) {
+    p.vy -= g * 0.5 * p.g * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+  }
+  particles = particles.filter(p => p.life > 0);
+
+  // camera
+  let targetScale = BASE_SCALE;
+  if (state !== 'aim' && state !== 'charging' && state !== 'menu') targetScale = Math.min(BASE_SCALE, (groundY - 130) / (Math.max(0, tree.y, groundH(tree.x) + 3) + 5));
+  scale += (targetScale - scale) * Math.min(1, dt * 3);
+  camX = Math.max(tree.x, (W * 0.2) / scale);
+}
+
+// ---------------------------------------------------------------------------
+// Local leaderboard (top 10 per mode, kept in localStorage)
+// ---------------------------------------------------------------------------
+const BOARD_SIZE = 10;
+const loadBoard = m => { try { return JSON.parse(localStorage.getItem('treetoss.board.' + m) || '[]'); } catch { return []; } };
+const boards = { distance: loadBoard('distance'), target: loadBoard('target') };
+let playerName = '';
+try { playerName = localStorage.getItem('treetoss.name') || ''; } catch { }
+let lastEntryTs = 0;
+const qualifies = (m, score) => score > 0 && (boards[m].length < BOARD_SIZE || score > boards[m][BOARD_SIZE - 1].score);
+function offerEntry(score, detail) {
+  if (qualifies(mode, score)) result.entry = { name: playerName, editing: true, score, detail, mode };
+}
+function saveEntry() {
+  const e = result.entry, name = e.name.trim() || 'ANON';
+  const row = { name, score: e.score, detail: e.detail, ts: Date.now() };
+  const b = boards[e.mode];
+  b.push(row); b.sort((a, c) => c.score - a.score || a.ts - c.ts); b.length = Math.min(b.length, BOARD_SIZE);
+  e.rank = b.indexOf(row) + 1; e.editing = false; lastEntryTs = row.ts;
+  playerName = name;
+  try { localStorage.setItem('treetoss.board.' + e.mode, JSON.stringify(b)); localStorage.setItem('treetoss.name', name); } catch { }
+}
+
+function finish() {
+  state = 'result'; resultT = 0;
+  const landedAt = result.type === 'crash' ? tree.x : tree.plantX;
+  if (mode === 'target') {
+    const miss = landedAt - target;
+    const closeness = Math.max(0, 1 - Math.abs(miss) / CFG.targetRadius);
+    result.dist = landedAt; result.miss = miss;
+    result.closePts = Math.round(100 * closeness);
+    result.mult = LANDING_MULT[result.type];
+    result.diff = difficulty(target);
+    // stunt bonus counts only if the tree lands the right way up
+    result.flips = result.type === 'perfect' || result.type === 'stand' ? (tree.flips || 0) : 0;
+    result.flipPts = flipPoints(result.flips);
+    result.score = Math.round(result.closePts * result.mult * result.diff) + result.flipPts;
+    round.shots.push(result.score); round.total += result.score;
+    if (roundOver() && round.total > bestRound) {
+      bestRound = round.total; result.newBestRound = true;
+      try { localStorage.setItem('treetoss.bestRound', bestRound); } catch { }
+    }
+    if (roundOver()) offerEntry(round.total, round.shots.join(' + '));
+    return;
+  }
+  const dist = Math.max(0, tree.x);
+  const mult = result.type === 'perfect' || result.type === 'stand' ? 1 : 0;   // must land upright to score
+  result.dist = dist;
+  result.mult = mult;
+  result.flips = tree.flips || 0;
+  result.flipPts = flipPoints(result.flips);
+  result.score = mult ? Math.round((dist + result.flipPts) * 10) / 10 : 0;
+  result.newBest = mult > 0 && (!best || result.score > best.score);
+  if (result.newBest) { best = { score: result.score, dist }; try { localStorage.setItem('treetoss.best', JSON.stringify(best)); } catch { } }
+  if (mult > 0) offerEntry(result.score, `${dist.toFixed(1)} m, ${result.flips} flip${result.flips === 1 ? '' : 's'}`);
+  state = 'result';
+}
+
+// ---------------------------------------------------------------------------
+// Input
+// ---------------------------------------------------------------------------
+addEventListener('keydown', e => {
+  if (settingsOpen) { if (e.key === 'Escape' || e.key === 's' || e.key === 'S') toggleTune(false); return; }
+  if (e.target.tagName === 'INPUT') return;
+  if (state === 'result' && result.entry?.editing) {
+    e.preventDefault();
+    const en = result.entry;
+    if (e.key === 'Enter') saveEntry();
+    else if (e.key === 'Escape') { en.editing = false; en.skipped = true; }
+    else if (e.key === 'Backspace') en.name = en.name.slice(0, -1);
+    else if (e.key.length === 1 && /[\w .!'-]/.test(e.key) && en.name.length < 12) en.name += e.key.toUpperCase();
+    return;
+  }
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
+  if (e.repeat) return;
+  keys[e.key] = true;
+  if (state === 'menu') {
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) menuSel = menuSel === 'target' ? 'distance' : 'target';
+    if (e.key === '1') menuSel = 'target';
+    if (e.key === '2') menuSel = 'distance';
+    if (e.key === ' ' || e.key === 'Enter' || e.key === '1' || e.key === '2') setMode(menuSel);
+    if (e.key === 's' || e.key === 'S' || e.key === 't' || e.key === 'T') toggleTune(true);
+    return;
+  }
+  if (e.key === 'Escape' && state !== 'charging') { goMenu(); return; }
+  if (e.key === ' ') {
+    if (state === 'aim') { state = 'charging'; chargeT = 0; power = 0; }
+    else if (state !== 'charging') reset();   // abandon a bad throw, or go again
+  }
+  if (e.key === 'r' || e.key === 'R') reset();
+  if (e.key === 'h' || e.key === 'H') { showHints = !showHints; try { localStorage.setItem('treetoss.hints', showHints ? 'on' : 'off'); } catch { } }
+  if ((e.key === 'm' || e.key === 'M') && state !== 'charging') goMenu();
+});
+const cardAt = (x, y) => menuCards.find(c => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h);
+cvs.addEventListener('mousemove', e => {
+  if (state !== 'menu') { cvs.style.cursor = ''; return; }
+  const c = cardAt(e.clientX, e.clientY);
+  if (c) menuSel = c.mode;
+  cvs.style.cursor = c ? 'pointer' : '';
+});
+cvs.addEventListener('click', e => {
+  if (state !== 'menu' || settingsOpen) return;
+  const c = cardAt(e.clientX, e.clientY);
+  if (c) { cvs.style.cursor = ''; setMode(c.mode); }
+});
+addEventListener('keyup', e => {
+  keys[e.key] = false;
+  if (e.key === ' ' && state === 'charging') fire();
+});
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+// ---------------------------------------------------------------------------
+// Rendering helpers
+// ---------------------------------------------------------------------------
+const OUTLINE = '#1d3557';
+let LW = 0.07; // world-space outline width, adjusted for zoom
+const toScreenX = wx => W * 0.35 + (wx - camX) * scale;
+
+function shape(fill, build, stroke = true) {
+  ctx.beginPath(); build(); ctx.closePath();
+  ctx.fillStyle = fill; ctx.fill();
+  if (stroke) { ctx.lineWidth = LW; ctx.strokeStyle = OUTLINE; ctx.stroke(); }
+}
+function circle(x, y, r, fill, stroke = true) { shape(fill, () => ctx.arc(x, y, r, 0, Math.PI * 2), stroke); }
+
+function drawTree(mood) {
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  // trunk
+  shape('#8d5524', () => ctx.rect(-0.16, TRUNK_BOTTOM, 0.32, 0.55));
+  // tiers, bottom to top
+  const tiers = [[-1.0, 0.25, 0.95, '#2b9348'], [-0.35, 0.95, 0.75, '#38a85a'], [0.35, 1.62, 0.52, '#4cbb6a']];
+  for (const [b, t, hw, col] of tiers) {
+    shape(col, () => { ctx.moveTo(-hw, b); ctx.lineTo(0, t); ctx.lineTo(hw, b); ctx.quadraticCurveTo(0, b - 0.18, -hw, b); });
+    // snow on the tier edge
+    ctx.beginPath(); ctx.moveTo(-hw * 0.35, b + (t - b) * 0.65); ctx.lineTo(0, t - 0.02); ctx.lineTo(hw * 0.2, b + (t - b) * 0.8);
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = LW * 1.3; ctx.stroke();
+  }
+  // baubles
+  for (const [x, y, c] of [[-0.55, -0.75, '#e63946'], [0.6, -0.8, '#ffd166'], [-0.4, 0.55, '#4dabf7'], [0.35, 0.7, '#e63946'], [0.05, -0.85, '#f783ac'], [0.15, 1.2, '#ffd166']])
+    circle(x, y, 0.09, c);
+  // star
+  shape('#ffd43b', () => {
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? 0.1 : 0.24, a = Math.PI / 2 + i * Math.PI / 5;
+      ctx.lineTo(Math.cos(a) * r, 1.72 + Math.sin(a) * r);
+    }
+  });
+  // face on the middle tier
+  const ex = 0.2, ey = 0.12;
+  if (mood === 'crash') {
+    ctx.strokeStyle = OUTLINE; ctx.lineWidth = LW * 1.2;
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(s * ex - 0.09, ey - 0.09); ctx.lineTo(s * ex + 0.09, ey + 0.09);
+      ctx.moveTo(s * ex - 0.09, ey + 0.09); ctx.lineTo(s * ex + 0.09, ey - 0.09); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.moveTo(-0.15, -0.18); ctx.quadraticCurveTo(-0.07, -0.1, 0, -0.18); ctx.quadraticCurveTo(0.07, -0.26, 0.15, -0.18); ctx.stroke();
+    return;
+  }
+  // pupils look where the tree is going
+  const c = Math.cos(tree.th), s = Math.sin(tree.th);
+  let lx = c * tree.vx - s * tree.vy, ly = s * tree.vx + c * tree.vy;
+  const len = Math.hypot(lx, ly) || 1; lx = lx / len * 0.05; ly = ly / len * 0.05;
+  for (const sx of [-1, 1]) { circle(sx * ex, ey, 0.13, '#fff'); circle(sx * ex + lx, ey + ly, 0.06, OUTLINE, false); }
+  ctx.strokeStyle = OUTLINE; ctx.lineWidth = LW * 1.4;
+  if (mood === 'happy') {
+    ctx.beginPath(); ctx.arc(0, -0.12, 0.16, Math.PI + 0.4, Math.PI * 2 - 0.4); ctx.stroke();
+  } else {
+    // determined eyebrows + shouting mouth
+    ctx.beginPath(); ctx.moveTo(-0.34, 0.33); ctx.lineTo(-0.1, 0.25); ctx.moveTo(0.34, 0.33); ctx.lineTo(0.1, 0.25); ctx.stroke();
+    shape('#7a1f2b', () => ctx.ellipse(0, -0.17, 0.09, mood === 'aim' ? 0.04 : 0.1, 0, 0, Math.PI * 2));
+  }
+}
+
+function drawCannon() {
+  ctx.lineJoin = 'round';
+  // chassis
+  shape('#495057', () => { ctx.moveTo(-0.5, 1.2); ctx.lineTo(PIVOT.x, PIVOT.y); ctx.lineTo(0.5, 1.2); });
+  shape('#c1121f', () => ctx.roundRect(-2.0, 0.85, 3.6, 0.45, 0.12));
+  for (const wx of [-1.4, 1.0]) {
+    circle(wx, 0.5, 0.5, '#343a40');
+    circle(wx, 0.5, 0.2, '#ced4da');
+  }
+  // barrel
+  ctx.save();
+  ctx.translate(PIVOT.x, PIVOT.y);
+  ctx.rotate(rad(aimDeg));
+  // funnel (wide intake at the back)
+  shape('#e63946', () => { ctx.moveTo(-1.9, 1.0); ctx.lineTo(-0.5, 0.42); ctx.lineTo(-0.5, -0.42); ctx.lineTo(-1.9, -1.0); });
+  shape('#9d0208', () => ctx.ellipse(-1.9, 0, 0.18, 1.0, 0, 0, Math.PI * 2));
+  // highlight stripe
+  ctx.beginPath(); ctx.moveTo(-1.75, 0.75); ctx.lineTo(-0.6, 0.3); ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = LW * 2; ctx.stroke();
+  // tube
+  shape('#ced4da', () => ctx.rect(-0.5, -0.42, 2.25, 0.84));
+  // netting stretched over the tube
+  ctx.save(); ctx.beginPath(); ctx.rect(-0.5, -0.42, 2.25, 0.84); ctx.clip();
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = Math.max(0.035, 1 / scale);
+  ctx.beginPath();
+  for (let x = -1.0; x < 2.2; x += 0.22) { ctx.moveTo(x, -0.5); ctx.lineTo(x + 0.9, 0.5); ctx.moveTo(x + 0.9, -0.5); ctx.lineTo(x, 0.5); }
+  ctx.stroke(); ctx.restore();
+  ctx.lineWidth = LW; ctx.strokeStyle = OUTLINE; ctx.strokeRect(-0.5, -0.42, 2.25, 0.84);
+  // mouth ring
+  shape('#c1121f', () => ctx.roundRect(1.65, -0.52, 0.25, 1.04, 0.08));
+  // label
+  ctx.save(); ctx.translate(-1.25, 0); ctx.scale(0.02, -0.02);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('NET-O-', 0, -8); ctx.fillText('MATIC', 0, 8);
+  ctx.restore();
+  ctx.restore();
+}
+
+function hash(i) { const s = Math.sin(i * 127.1) * 43758.5453; return s - Math.floor(s); }
+
+function ridgeY(sx, off, base, amp, f1, f2) {
+  const u = sx + off;
+  return base - amp * (0.55 + 0.3 * Math.sin(u * f1) + 0.15 * Math.sin(u * f2 + 1.7));
+}
+function drawRidge(par, base, amp, f1, f2, color) {
+  const off = camX * BASE_SCALE * par;
+  ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(0, H);
+  for (let sx = 0; sx <= W + 10; sx += 10) ctx.lineTo(sx, ridgeY(sx, off, base, amp, f1, f2));
+  ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+}
+
+function textOut(str, x, y, size, fill = '#fff', align = 'left') {
+  ctx.font = `bold ${size}px "Trebuchet MS", sans-serif`; ctx.textAlign = align; ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round'; ctx.lineWidth = size / 4; ctx.strokeStyle = OUTLINE; ctx.strokeText(str, x, y);
+  ctx.fillStyle = fill; ctx.fillText(str, x, y);
+}
+
+function drawBackground(dt) {
+  const sky = ctx.createLinearGradient(0, 0, 0, groundY);
+  sky.addColorStop(0, '#4ea8de'); sky.addColorStop(1, '#bde0fe');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+  // sun
+  ctx.fillStyle = '#fff3b0'; ctx.beginPath(); ctx.arc(W * 0.8, H * 0.18, 46, 0, Math.PI * 2); ctx.fill();
+
+  drawRidge(0.05, groundY - 120, 260, 0.004, 0.011, '#dbe9f6');
+  drawRidge(0.15, groundY - 40, 170, 0.006, 0.017, '#c6dcef');
+  // near hills with pines
+  const off = camX * BASE_SCALE * 0.4;
+  drawRidge(0.4, groundY + 10, 80, 0.009, 0.023, '#eef5fb');
+  const spacing = 70;
+  for (let i = Math.floor(off / spacing) - 1; i < (off + W) / spacing + 1; i++) {
+    if (hash(i) < 0.45) continue;
+    const sx = i * spacing - off + hash(i + 7) * 40;
+    const sy = ridgeY(sx, off, groundY + 10, 80, 0.009, 0.023) + 6;
+    const h = 30 + hash(i + 3) * 30;
+    ctx.fillStyle = '#2d6a4f';
+    ctx.beginPath(); ctx.moveTo(sx - h * 0.3, sy); ctx.lineTo(sx, sy - h); ctx.lineTo(sx + h * 0.3, sy); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.moveTo(sx - h * 0.1, sy - h * 0.66); ctx.lineTo(sx, sy - h); ctx.lineTo(sx + h * 0.1, sy - h * 0.66); ctx.fill();
+  }
+
+  // ground
+  const groundSY = sx => groundY - groundH(camX + (sx - W * 0.35) / scale) * scale;
+  const surface = () => { for (let sx = -4; sx <= W + 8; sx += 4) ctx.lineTo(sx, groundSY(sx)); };
+  ctx.beginPath(); ctx.moveTo(-4, H); surface(); ctx.lineTo(W + 8, H); ctx.closePath();
+  const snowGrad = ctx.createLinearGradient(0, groundY - 200, 0, H);
+  snowGrad.addColorStop(0, '#ffffff'); snowGrad.addColorStop(1, '#dbe8f5');
+  ctx.fillStyle = snowGrad; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-4, groundSY(-4)); surface();
+  ctx.strokeStyle = '#c9dcef'; ctx.lineWidth = 10; ctx.stroke();
+  ctx.strokeStyle = OUTLINE; ctx.lineWidth = 3; ctx.stroke();
+
+  // distance markers
+  const left = camX - (W * 0.35) / scale, right = camX + (W * 0.65) / scale;
+  const step = scale < 8 ? 50 : scale < 14 ? 20 : 10;
+  for (let m = Math.max(step, Math.ceil(left / step) * step); m <= right; m += step) {
+    const sx = toScreenX(m), gy = groundY - groundH(m) * scale;
+    const big = m % 50 === 0;
+    ctx.fillStyle = '#8d5524'; ctx.fillRect(sx - 2, gy - (big ? 34 : 18), 4, big ? 34 : 18);
+    if (big) { ctx.fillStyle = '#e63946'; ctx.beginPath(); ctx.moveTo(sx + 2, gy - 34); ctx.lineTo(sx + 22, gy - 28); ctx.lineTo(sx + 2, gy - 22); ctx.fill(); }
+    textOut(m + 'm', sx, gy + 18, 13, '#fff', 'center');
+  }
+  if (mode === 'target' && state !== 'menu') drawTarget();
+  if (best && mode === 'distance') {
+    const sx = toScreenX(best.dist), gy = groundY - groundH(best.dist) * scale;
+    if (sx > -40 && sx < W + 40) {
+      ctx.fillStyle = OUTLINE; ctx.fillRect(sx - 2, gy - 60, 4, 60);
+      ctx.fillStyle = '#ffd166'; ctx.beginPath(); ctx.moveTo(sx + 2, gy - 60); ctx.lineTo(sx + 34, gy - 52); ctx.lineTo(sx + 2, gy - 44); ctx.fill();
+      textOut('BEST', sx + 4, gy - 70, 12, '#ffd166');
+    }
+  }
+}
+
+function drawTarget() {
+  const R = CFG.targetRadius;
+  const along = (x0, x1, col, w) => {
+    ctx.beginPath();
+    for (let x = x0; x <= x1; x += 0.25) ctx.lineTo(toScreenX(x), groundY - groundH(x) * scale);
+    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'butt'; ctx.stroke();
+  };
+  // scoring zone painted on the snow: fades from the edge in to the bullseye
+  along(target - R, target + R, 'rgba(255,209,102,0.5)', 14);
+  along(target - R * 0.5, target + R * 0.5, 'rgba(255,209,102,0.9)', 14);
+  along(target - R * 0.12, target + R * 0.12, '#e63946', 14);
+  const sx = toScreenX(target), gy = groundY - groundH(target) * scale;
+  if (sx > -80 && sx < W + 80) {
+    const by = gy - 110;
+    ctx.fillStyle = '#8d5524'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 3;
+    ctx.fillRect(sx - 5, by, 10, gy - by); ctx.strokeRect(sx - 5, by, 10, gy - by);
+    for (const [r, c] of [[34, '#fff'], [26, '#e63946'], [18, '#fff'], [9, '#e63946']]) {
+      ctx.beginPath(); ctx.arc(sx, by, r, 0, Math.PI * 2); ctx.fillStyle = c; ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(sx, by, 34, 0, Math.PI * 2); ctx.strokeStyle = OUTLINE; ctx.lineWidth = 4; ctx.stroke();
+    textOut(target + 'm', sx, by - 52, 22, '#ffd166', 'center');
+  } else if (sx >= W + 60) {
+    // off-screen pointer
+    textOut(`${target}m ▶`, W - 16, groundY - 40, 18, '#ffd166', 'right');
+  }
+}
+
+function drawSnow(dt) {
+  const camPx = camX * scale;
+  const dx = camPx - prevCamPx; prevCamPx = camPx;
+  ctx.fillStyle = '#fff';
+  const n = Math.min(flakes.length, CFG.snow | 0);
+  for (let i = 0; i < n; i++) {
+    const f = flakes[i], depth = f.r / 4.5;               // nearer flakes drift more with the camera and wind
+    f.y += f.s * dt; f.x += Math.sin(f.y * 0.02 + f.p) * 0.4 - dx * (0.3 + depth) + wind.now * (8 + depth * 14) * dt;
+    if (f.y > H + 5) f.y -= H + 10 + Math.random() * 40;
+    f.x = ((f.x % (W + 20)) + W + 20) % (W + 20);
+    ctx.globalAlpha = f.a;
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawTrail(pts, color) {
+  ctx.fillStyle = color;
+  for (let i = 0; i < pts.length; i += 2) { ctx.beginPath(); ctx.arc(pts[i].x, pts[i].y, Math.max(0.08, 2 / scale), 0, Math.PI * 2); ctx.fill(); }
+}
+
+
+// Slow, gentle fade in and out (never fully hidden) for the "press SPACE" prompt
+function promptPulse(str, y, t) {
+  ctx.globalAlpha = Math.min(1, t / 0.4) * (0.55 + 0.45 * Math.cos(t * Math.PI / 1.1));
+  textOut(str, W / 2, y, 20, '#fff', 'center');
+  ctx.globalAlpha = 1;
+}
+
+// High-score name entry on the result screen. Returns the y for the next line.
+function drawEntry(y, t) {
+  const en = result.entry;
+  if (!en || en.skipped) return y - 44;
+  if (en.editing) {
+    textOut('NEW HIGH SCORE!  TYPE YOUR NAME', W / 2, y, 22, '#ffd166', 'center');
+    const caret = Math.floor(t * 2.5) % 2 ? '_' : ' ';
+    const bw = 360, bx = W / 2 - bw / 2, by = y + 22;
+    ctx.fillStyle = 'rgba(29,53,87,0.55)'; ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.roundRect(bx, by, bw, 56, 14); ctx.fill(); ctx.stroke();
+    textOut((en.name || '') + caret, W / 2, by + 30, 34, '#fff', 'center');
+    textOut('ENTER save  ·  ESC skip', W / 2, by + 82, 16, '#fff', 'center');
+    return by + 120;
+  }
+  textOut(`#${en.rank} ON THE LEADERBOARD`, W / 2, y, 26 + Math.sin(t * 6) * 1.5, '#ffd166', 'center');
+  return y + 44;
+}
+
+// Leaderboard table for the menu
+function drawBoard(m, cx, y, rows) {
+  const b = boards[m], bw = Math.min(460, W - 20), bh = 40 + Math.max(1, Math.min(rows, b.length)) * 24;
+  ctx.fillStyle = 'rgba(29,53,87,0.5)'; ctx.beginPath(); ctx.roundRect(cx - bw / 2, y - 20, bw, bh, 16); ctx.fill();
+  textOut(`🏆 TOP ${rows}  ·  ${m === 'target' ? 'TARGET' : 'DISTANCE'}`, cx, y, 18, '#ffd166', 'center');
+  if (!b.length) { textOut('No scores yet. Be the first!', cx, y + 30, 16, '#fff', 'center'); return; }
+  const w = Math.min(420, W - 40);
+  for (let i = 0; i < Math.min(rows, b.length); i++) {
+    const r = b[i], ry = y + 28 + i * 24, mine = r.ts === lastEntryTs;
+    const col = mine ? '#ffd166' : i === 0 ? '#fff' : '#e7f0f8';
+    textOut(`${i + 1}.`, cx - w / 2 + 24, ry, 16, col, 'right');
+    textOut(r.name, cx - w / 2 + 34, ry, 16, col, 'left');
+    textOut(m === 'target' ? `${r.score}` : `${r.score.toFixed(1)}`, cx + w / 2, ry, 16, col, 'right');
+  }
+}
+
+function drawMenu() {
+  const t = menuT;
+  document.getElementById('modeBtn').style.display = 'none';
+  document.getElementById('tuneBtn').style.display = 'block';
+  ctx.fillStyle = 'rgba(29,53,87,0.28)'; ctx.fillRect(0, 0, W, H);
+
+  const stacked = W < 720;
+  const titleY = stacked ? H * 0.14 : H * 0.2;
+  const bob = Math.sin(t * 2) * 4, pop = 1 + 0.4 * Math.max(0, 1 - t / 0.35);
+  ctx.save(); ctx.translate(W / 2, titleY + bob); ctx.scale(pop, pop); ctx.rotate(-0.03);
+  textOut('TREE TOSSER', 0, 0, Math.min(130, W / 7.5), '#ffd166', 'center');
+  ctx.restore();
+  textOut(tagline, W / 2, titleY + Math.min(130, W / 7.5) * 0.7, Math.min(22, W / 30), '#fff', 'center');
+
+  const cw = stacked ? Math.min(W - 60, 380) : Math.min(340, W * 0.32), ch = stacked ? 150 : 210, gap = 40;
+  const top = stacked ? titleY + 130 : H * 0.36;
+  const cards = [
+    { mode: 'target', icon: '🎯', name: 'TARGET', line: '5 rounds. Hit the mark.', bestTxt: bestRound ? `BEST TOTAL ${bestRound}` : 'No best yet' },
+    { mode: 'distance', icon: '📏', name: 'DISTANCE', line: 'Go far. Flip for bonus points.', bestTxt: best ? `BEST ${best.score.toFixed(1)} pts` : 'No best yet' },
+  ];
+  menuCards = cards.map((c, i) => ({
+    ...c, w: cw, h: ch,
+    x: stacked ? (W - cw) / 2 : W / 2 + (i === 0 ? -cw - gap / 2 : gap / 2),
+    y: stacked ? top + i * (ch + 24) : top,
+  }));
+  for (const c of menuCards) {
+    const sel = c.mode === menuSel, k = sel ? 1.06 + Math.sin(t * 5) * 0.015 : 1;
+    ctx.save(); ctx.translate(c.x + c.w / 2, c.y + c.h / 2); ctx.scale(k, k);
+    // chunky button: shadow, body, outline
+    ctx.fillStyle = 'rgba(29,53,87,0.45)'; ctx.beginPath(); ctx.roundRect(-c.w / 2 + 6, -c.h / 2 + 8, c.w, c.h, 26); ctx.fill();
+    ctx.fillStyle = sel ? '#ffd166' : '#f1f6fb'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.roundRect(-c.w / 2, -c.h / 2, c.w, c.h, 26); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.beginPath(); ctx.roundRect(-c.w / 2 + 10, -c.h / 2 + 8, c.w - 20, c.h * 0.3, 18); ctx.fill();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const s = stacked ? 0.78 : 1;
+    ctx.font = `${44 * s}px sans-serif`; ctx.fillText(c.icon, 0, -c.h / 2 + 46 * s);
+    textOut(c.name, 0, -c.h / 2 + 100 * s, 36 * s, sel ? '#fff' : '#e63946', 'center');
+    ctx.fillStyle = OUTLINE; ctx.font = `bold ${17 * s}px "Trebuchet MS", sans-serif`;
+    ctx.fillText(c.line, 0, -c.h / 2 + 140 * s);
+    ctx.font = `${15 * s}px "Trebuchet MS", sans-serif`;
+    ctx.fillText(c.bestTxt, 0, -c.h / 2 + 170 * s);
+    ctx.restore();
+  }
+  const by = menuCards[menuCards.length - 1].y + ch + 42;
+  const rows = Math.max(3, Math.min(BOARD_SIZE, Math.floor((H - by - 90) / 24)));
+  drawBoard(menuSel, W / 2, by + 40, Math.min(rows, stacked ? BOARD_SIZE : 5));
+  ctx.globalAlpha = 0.55 + 0.45 * Math.cos(t * Math.PI / 1.1);
+  textOut('← → choose  ·  SPACE to play', W / 2, by, 22, '#fff', 'center');
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#5c6f82'; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('In game: ↑ ↓ aim  ·  hold SPACE for power  ·  ← → spin the tree  ·  M / Esc back to this menu  ·  S nerdy things', W / 2, H - 22);
+}
+
+function drawHUD() {
+  if (state === 'menu') { drawMenu(); return; }
+  document.getElementById('modeBtn').style.display = '';
+  document.getElementById('tuneBtn').style.display = 'none';
+  const flying = state === 'flight' || state === 'planted' || state === 'crashed';
+  if (mode === 'target') {
+    // game-style score: big total, round pips, target with its points multiplier
+    textOut(`SCORE ${round.total}`, 20, 36, 34, '#ffd166');
+    textOut(`BEST ${bestRound}`, 20, 68, 16, '#fff');
+    for (let i = 0; i < TREES_PER_ROUND; i++) {
+      const cx = 40 + i * 46, cy = 104, done = i < round.shots.length, now = i === round.shots.length && state !== 'result';
+      const r = now ? 19 + Math.sin(performance.now() / 180) * 2 : 18;
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = done ? (round.shots[i] > 0 ? '#ffd166' : '#adb5bd') : now ? '#fff' : 'rgba(255,255,255,0.25)';
+      ctx.fill(); ctx.strokeStyle = OUTLINE; ctx.lineWidth = 3; ctx.stroke();
+      ctx.fillStyle = OUTLINE; ctx.font = `bold ${done && round.shots[i] >= 100 ? 12 : 14}px "Trebuchet MS", sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(done ? round.shots[i] : now ? '▶' : i + 1, cx, cy + 1);
+    }
+    const toGo = target - tree.x;
+    textOut(`TARGET ${target} m  ×${difficulty(target)}`, 20, 146, 22, '#ffd166');
+    if (flying) textOut(Math.abs(toGo) < 0.5 ? 'ON TARGET' : `${Math.abs(toGo).toFixed(0)} m ${toGo > 0 ? 'to go' : 'past'}`, 20, 172, 18);
+  } else {
+    textOut(`Distance: ${Math.max(0, tree.x).toFixed(1)} m`, 20, 30, 24);
+    if (flying) textOut(`Height: ${Math.max(0, tree.y + TRUNK_BOTTOM - groundH(tree.x)).toFixed(1)} m   Speed: ${Math.hypot(tree.vx, tree.vy).toFixed(1)} m/s`, 20, 60, 16);
+    textOut(best ? `Best: ${best.score.toFixed(1)} pts (${best.dist.toFixed(1)} m)` : 'Best: -', 20, flying ? 86 : 60, 16, '#ffd166');
+    // Stunt bonus pops up in the middle each time another full flip lands
+    if (stunt.n > 0 && stunt.t < 2.2 && state !== 'result') {
+      const t = stunt.t, a = t < 1.7 ? 1 : 1 - (t - 1.7) / 0.5;
+      const pop = 1 + 0.6 * Math.max(0, 1 - t / 0.18);
+      const name = ['', 'STUNT BONUS', 'DOUBLE STUNT BONUS', 'TRIPLE STUNT BONUS'][stunt.n] || 'INSANE STUNT BONUS';
+      ctx.globalAlpha = Math.max(0, a);
+      ctx.save(); ctx.translate(W / 2, H * 0.3); ctx.scale(pop, pop); ctx.rotate(-0.04);
+      textOut(name, 0, 0, Math.min(64, W / 11), '#ffd166', 'center');
+      textOut(`${stunt.n} FLIP${stunt.n > 1 ? 'S' : ''}  +${flipPoints(stunt.n)}`, 0, Math.min(64, W / 11) * 0.85, Math.min(34, W / 18), '#fff', 'center');
+      ctx.restore();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // wind indicator: label, direction chevrons + speed, and a gauge showing where the gusts sit
+  {
+    const cx = W / 2, w = wind.now, aw = Math.abs(w), dir = Math.sign(w) || 1;
+    const col = aw < 0.75 ? '#fff' : w > 0 ? '#95d5b2' : '#ff8fa3';
+    textOut('WIND', cx, 18, 13, '#fff', 'center');
+    const n = aw < 0.75 ? 0 : aw < 4 ? 1 : aw < 8 ? 2 : 3;
+    const chev = dir > 0 ? '▶'.repeat(n) : '◀'.repeat(n);
+    const label = n === 0 ? 'CALM' : dir > 0 ? `${aw.toFixed(1)} m/s ${chev}` : `${chev} ${aw.toFixed(1)} m/s`;
+    textOut(label, cx, 44, 24, col, 'center');
+    // gauge: headwind on the left, tailwind on the right
+    const gw = 180, gx = cx - gw / 2, gy = 66, range = Math.max(4, CFG.windMax + CFG.windGust);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = OUTLINE; ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + gw, gy); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + gw, gy); ctx.stroke();
+    ctx.fillStyle = OUTLINE; ctx.fillRect(cx - 1.5, gy - 7, 3, 14);
+    const mx = cx + Math.max(-1, Math.min(1, w / range)) * gw / 2;
+    ctx.beginPath(); ctx.arc(mx, gy, 7, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = OUTLINE; ctx.stroke();
+    textOut('head', gx - 8, gy, 11, '#fff', 'right');
+    textOut('tail', gx + gw + 8, gy, 11, '#fff', 'left');
+  }
+  if (state === 'aim' || state === 'charging') {
+    const bx = 24, bw = 44, bh = Math.min(300, groundY - 280), by = groundY - bh - 110;
+    textOut(`Angle ${aimDeg.toFixed(0)}°`, 24, by - 22, 20);
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 10); ctx.fill();
+    const grad = ctx.createLinearGradient(0, by + bh, 0, by);
+    grad.addColorStop(0, '#52b788'); grad.addColorStop(0.6, '#ffd166'); grad.addColorStop(1, '#e63946');
+    ctx.fillStyle = grad; ctx.fillRect(bx + 4, by + bh - 4 - (bh - 8) * power, bw - 8, (bh - 8) * power);
+    ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 10); ctx.stroke();
+    textOut(`POWER ${Math.round(power * 100)}%`, bx, by + bh + 16, 14, '#fff');
+    if (mode === 'target' && showHints) {
+      const hp = hintPower();
+      if (typeof hp === 'number') {
+        const hy = by + bh - 4 - (bh - 8) * hp;
+        ctx.strokeStyle = OUTLINE; ctx.lineWidth = 3; ctx.setLineDash([6, 4]);
+        ctx.beginPath(); ctx.moveTo(bx - 4, hy); ctx.lineTo(bx + bw + 4, hy); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = '#ffd166'; ctx.beginPath();
+        ctx.moveTo(bx + bw + 6, hy); ctx.lineTo(bx + bw + 18, hy - 8); ctx.lineTo(bx + bw + 18, hy + 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+        textOut(`~${Math.round(hp * 100)}% for ${target}m`, bx + bw + 24, hy, 16, '#ffd166');
+      } else {
+        textOut(hp === 'far' ? 'Out of reach at this angle - try nearer 40°' : 'Too close at this angle - aim higher ↑', bx + bw + 12, by + 14, 15, '#ffd166');
+      }
+    }
+  }
+
+  // Target mode: announce an off-screen target in big letters at the start of each round
+  if (mode === 'target' && (state === 'aim' || state === 'charging') && toScreenX(target) > W - 40) {
+    const hold = 2.5, fade = 0.6;
+    const a = bannerT < hold ? 1 : Math.max(0, 1 - (bannerT - hold) / fade);
+    if (a > 0) {
+      ctx.globalAlpha = a;
+      const cy = H * 0.38, pop = 1 + 0.25 * Math.max(0, 1 - bannerT / 0.25);
+      ctx.save(); ctx.translate(W / 2, cy); ctx.scale(pop, pop);
+      textOut(`ROUND ${round.shots.length + 1} OF ${TREES_PER_ROUND}`, 0, -70, 26, '#fff', 'center');
+      textOut(`TARGET ${target} m`, 0, 0, Math.min(96, W / 8), '#ffd166', 'center');
+      textOut(`×${difficulty(target)} POINTS   ▶ ▶ ▶`, 0, 70, 30, '#fff', 'center');
+      ctx.restore();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  if (state === 'flight') {
+    // tilt dial
+    const cx = W - 90, cy = 90, r = 56;
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    for (const [lim, col] of [[CFG.standTilt, '#95d5b2'], [CFG.perfectTilt, '#ffd166']]) {
+      ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(cx, cy);
+      const up = uprightAt(tree.x); ctx.arc(cx, cy, r - 3, -Math.PI / 2 + up - rad(lim), -Math.PI / 2 + up + rad(lim)); ctx.closePath(); ctx.fill();
+    }
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(tree.th);
+    ctx.fillStyle = '#2b9348'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(-14, 18); ctx.lineTo(0, -40); ctx.lineTo(14, 18); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#8d5524'; ctx.fillRect(-4, 18, 8, 14); ctx.strokeRect(-4, 18, 8, 14);
+    ctx.restore();
+    textOut(`Tilt ${deg(normAng(tree.th - uprightAt(tree.x))).toFixed(0)}°`, cx, cy + r + 18, 15, '#fff', 'center');
+    textOut(`Spin ${deg(tree.om).toFixed(0)}°/s`, cx, cy + r + 38, 15, '#fff', 'center');
+    // control effectiveness bar
+    const bw = 120, bx = cx - bw / 2, by = cy + r + 54;
+    ctx.fillStyle = '#fff'; ctx.fillRect(bx, by, bw, 12);
+    ctx.fillStyle = tree.control > 0.5 ? '#52b788' : tree.control > 0.35 ? '#ffd166' : '#e63946';
+    ctx.fillRect(bx, by, bw * tree.control, 12);
+    ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2; ctx.strokeRect(bx, by, bw, 12);
+    textOut('control', cx, by + 26, 12, '#fff', 'center');
+    const a = tree.aero ?? 0;
+    const aeroName = a > 0.7 ? 'TIP FIRST' : a < -0.7 ? 'trunk first' : 'side on';
+    const aeroCol = a > 0.7 ? '#52b788' : a < -0.7 ? '#ffd166' : '#e63946';
+    textOut(`${aeroName}  drag x${(tree.cd ?? 1).toFixed(1)}`, cx, by + 50, 14, aeroCol, 'center');
+  }
+
+  if (state === 'result') {
+    const t = resultT, cy = H * 0.3, big = Math.min(100, W / 7);
+    const pop = (delay) => { const k = Math.min(1, Math.max(0, (t - delay) / 0.2)); return k === 0 ? 0 : 1 + 0.3 * (1 - k); };
+    const popText = (str, y, size, col, delay) => {
+      const p = pop(delay); if (!p) return;
+      ctx.save(); ctx.translate(W / 2, y); ctx.scale(p, p); textOut(str, 0, 0, size, col, 'center'); ctx.restore();
+    };
+    const title = { perfect: 'PERFECT PLANT!', stand: 'IT STANDS!', crash: 'TIMBER!', upside: 'WRONG END!' }[result.type];
+    const col = { perfect: '#ffd166', stand: '#52b788', crash: '#e63946', upside: '#f783ac' }[result.type];
+    popText(title, cy, Math.min(64, W / 9), col, 0);
+    let y = cy + big * 1.15;
+    if (mode === 'target') {
+      const shown = Math.round(result.score * Math.min(1, Math.max(0, (t - 0.3) / 0.6)));   // count up
+      popText(`+${shown}`, y, big, result.score > 0 ? '#ffd166' : '#fff', 0.3);
+      const m = result.miss, missTxt = Math.abs(m) < 0.5 ? 'BULLSEYE' : `${Math.abs(m).toFixed(1)} m ${m < 0 ? 'short' : 'long'}`;
+      y += big * 0.75;
+      popText(`${missTxt}  ·  ${result.closePts} close × ${result.mult} landing × ${result.diff} distance${result.flipPts ? `  +  ${result.flipPts} stunt` : ''}`, y, 18, '#fff', 0.5);
+      y += 44;
+      popText(roundOver() ? `FINAL SCORE ${round.total}` : `SCORE ${round.total}`, y, roundOver() ? 40 : 28, roundOver() ? '#ffd166' : '#fff', 0.9);
+      if (result.newBestRound) { y += 44; popText('NEW BEST TOTAL!', y, 30 + Math.sin(t * 8) * 2, '#ffd166', 1.1); }
+      y += 44;
+      y = drawEntry(y + 44, t);
+      if (t > 1 && !result.entry?.editing) promptPulse(roundOver() ? 'SPACE ▶ play again' : 'SPACE ▶ next round', y, t - 1);
+    } else {
+      popText(`${result.dist.toFixed(1)} m`, y, big, '#fff', 0.3);
+      y += big * 0.75;
+      popText(result.mult ? (result.flips ? `+ ${result.flips} FLIP${result.flips > 1 ? 'S' : ''} BONUS ${result.flipPts}  =  ${result.score.toFixed(1)} pts` : `${result.score.toFixed(1)} pts  ·  no flips`)
+        : (result.type === 'upside' ? '0 pts - star first is not how trees grow!' : '0 pts - it has to land upright!'), y, 22, result.mult ? '#ffd166' : '#fff', 0.5);
+      if (result.newBest) { y += 46; popText('NEW BEST!', y, 32 + Math.sin(t * 8) * 2, '#ffd166', 0.8); }
+      y += 46;
+      y = drawEntry(y + 46, t);
+      if (t > 0.8 && !result.entry?.editing) promptPulse('SPACE ▶ another tree', y, t - 0.8);
+    }
+  }
+
+  ctx.fillStyle = '#5c6f82'; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('↑ ↓ aim  ·  hold SPACE, release to fire  ·  ← → spin the tree (tip first flies furthest)  ·  SPACE in flight = new tree  ·  H hints  ·  M menu', W / 2, H - 22);
+}
+
+function render(dt) {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  drawBackground(dt);
+
+  // world space: y up, metres
+  ctx.setTransform(DPR * scale, 0, 0, -DPR * scale, DPR * (W * 0.35 - camX * scale), DPR * groundY);
+  LW = Math.max(0.07, 2.5 / scale);
+  drawTrail(lastTrail, 'rgba(29,53,87,0.18)');
+  drawTrail(trail, 'rgba(29,53,87,0.45)');
+  if (state === 'aim' || state === 'charging') {
+    // aim guide
+    const d = aimDir();
+    ctx.setLineDash([0.3, 0.3]); ctx.strokeStyle = 'rgba(29,53,87,0.5)'; ctx.lineWidth = 0.08;
+    ctx.beginPath(); ctx.moveTo(PIVOT.x + d.x * 2.2, PIVOT.y + d.y * 2.2); ctx.lineTo(PIVOT.x + d.x * 6, PIVOT.y + d.y * 6); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  const stuck = tree.plantX !== undefined && (state === 'planted' || (state === 'result' && result.type !== 'crash'));
+  ctx.save();
+  if (stuck) {
+    // hide the buried end: clip to the air above the terrain around the plant point
+    ctx.beginPath(); ctx.moveTo(tree.plantX - 4, 100);
+    for (let x = tree.plantX - 4; x <= tree.plantX + 4; x += 0.1) ctx.lineTo(x, groundH(x));
+    ctx.lineTo(tree.plantX + 4, 100); ctx.closePath(); ctx.clip();
+  }
+  ctx.translate(tree.x, tree.y); ctx.rotate(-tree.th);
+  const mood = state === 'aim' || state === 'charging' ? 'aim'
+    : state === 'crashed' || (result && (result.type === 'crash' || result.type === 'upside')) ? 'crash'
+    : state === 'planted' || state === 'result' ? 'happy' : 'fly';
+  drawTree(mood);
+  ctx.restore();
+  if (stuck) {
+    // snow heaped around the planted trunk
+    const my = groundH(tree.plantX), ma = tree.plantSlope;
+    shape('#f8fbff', () => ctx.ellipse(tree.plantX, my, 0.6, 0.22, ma, 0, Math.PI), false);
+    ctx.beginPath(); ctx.ellipse(tree.plantX, my, 0.6, 0.22, ma, 0, Math.PI);
+    ctx.lineWidth = LW; ctx.strokeStyle = OUTLINE; ctx.stroke();
+  }
+  drawCannon();
+  for (const p of particles) {
+    ctx.globalAlpha = Math.max(0, Math.min(1, p.life / p.max * 1.5));
+    ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (1.6 - p.life / p.max), 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  drawSnow(dt);
+  drawHUD();
+}
+
+// ---------------------------------------------------------------------------
+// Tuning panel
+// ---------------------------------------------------------------------------
+// Settings screen (title screen only). Changes are saved between visits.
+const tuneWrap = document.getElementById('tuneWrap'), rowsEl = document.getElementById('tuneRows');
+let settingsOpen = false;
+try { Object.assign(CFG, JSON.parse(localStorage.getItem('treetoss.settings') || '{}')); } catch { }
+function saveSettings() {
+  const changed = {};
+  for (const k in CFG) if (CFG[k] !== DEFAULTS[k]) changed[k] = CFG[k];
+  try { localStorage.setItem('treetoss.settings', JSON.stringify(changed)); } catch { }
+}
+function buildTune() {
+  rowsEl.innerHTML = '';
+  let group = '', box;
+  const cols = [document.createElement('div'), document.createElement('div')];
+  rowsEl.append(...cols);
+  for (const [k, label, min, max, step, g] of TUNE.slice().sort((a, b) => GROUP_ORDER.indexOf(a[5]) - GROUP_ORDER.indexOf(b[5]))) {
+    if (g !== group) {
+      group = g; box = document.createElement('div'); box.className = 'grp';
+      cols[RIGHT_GROUPS.includes(g) ? 1 : 0].appendChild(box);
+      const h = document.createElement('h4'); h.textContent = g; box.appendChild(h);
+    }
+    const l = document.createElement('label');
+    l.innerHTML = `<span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${CFG[k]}"><span class="v">${CFG[k]}</span>`;
+    const input = l.querySelector('input'), v = l.querySelector('.v');
+    input.addEventListener('input', () => { CFG[k] = parseFloat(input.value); v.textContent = input.value; saveSettings(); });
+    box.appendChild(l);
+  }
+}
+const GROUP_ORDER = ['Launch', 'Spin & control', 'Air & wind', 'Landing & hills', 'Target mode', 'Stunts', 'Effects'];
+const RIGHT_GROUPS = ['Air & wind', 'Landing & hills'];
+function toggleTune(open = !settingsOpen) {
+  settingsOpen = open;
+  tuneWrap.style.display = open ? 'flex' : 'none';
+  if (!open) document.activeElement?.blur();
+}
+document.getElementById('tuneBtn').addEventListener('click', e => { toggleTune(true); e.target.blur(); });
+document.getElementById('tuneDone').addEventListener('click', () => toggleTune(false));
+tuneWrap.addEventListener('click', e => { if (e.target === tuneWrap) toggleTune(false); });
+document.getElementById('modeBtn').addEventListener('click', e => { if (state !== 'charging') goMenu(); e.target.blur(); });
+setMode(mode);
+goMenu();
+document.getElementById('tuneReset').addEventListener('click', e => { Object.assign(CFG, DEFAULTS); saveSettings(); buildTune(); e.target.blur(); });
+buildTune();
+
+// ---------------------------------------------------------------------------
+// Loop
+// ---------------------------------------------------------------------------
+let last = performance.now(), acc = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; acc += dt;
+  while (acc >= STEP) { update(STEP); acc -= STEP; }
+  render(dt);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
