@@ -55,6 +55,9 @@
     color: #1d3557; cursor: pointer; box-shadow: 0 6px 0 #1d3557; transition: transform .08s, box-shadow .08s; }
   .chunky:hover { transform: translateY(-2px); box-shadow: 0 8px 0 #1d3557; }
   .chunky:active { transform: translateY(4px); box-shadow: 0 2px 0 #1d3557; }
+  #soundBtn { position: fixed; left: 14px; bottom: 40px; background: #fff; font-size: 16px; padding: 4px 10px; border-width: 3px; border-radius: 12px; box-shadow: 0 4px 0 #1d3557; }
+  .touch #soundBtn { left: auto; right: 12px; bottom: 12px; }
+  .onmenu #soundBtn { left: auto; right: 14px; top: 14px; bottom: auto; }
   #tuneBtn { position: fixed; right: 18px; bottom: 50px; background: #ffd166; display: none; }
   #tuneWrap { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(29,53,87,0.45); }
   #tune { width: min(940px, calc(100vw - 32px)); max-height: calc(100vh - 60px); display: flex; flex-direction: column;
@@ -82,6 +85,7 @@
 <form id="nameBox"><input id="nameInput" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="NAME" enterkeyhint="done">
   <button class="chunky" type="submit" style="background:#52b788">Save</button><button class="chunky" type="button" id="nameSkip" style="background:#fff">Skip</button></form>
 <div id="rotate"><div class="ph">📱</div><div>Turn your phone sideways<br>to toss some trees</div></div>
+<button id="soundBtn" class="chunky" title="Sound on / off (N)">🔊</button>
 <button id="modeBtn" class="chunky" title="Back to the menu (M)">☰ Menu</button>
 <div id="tuneWrap"><div id="tune"><h2>NERDY THINGS</h2><div id="tuneRows"></div>
   <div class="btns"><button id="tuneReset" class="chunky" style="background:#fff">↺ Reset</button><button id="tuneDone" class="chunky" style="background:#52b788">✔ Done</button></div></div></div>
@@ -323,7 +327,7 @@ function fire() {
   if (daily) { const d = loadDaily(); d.shots = [...round.shots, 0]; saveDaily(d); }   // no do-overs: a quit counts as 0
   lastTrail = trail; trail = [];
   tree.th0 = tree.th; stunt.n = 0; stunt.t = 99; touch.spin.clear();
-  state = 'flight';
+  state = 'flight'; sfx.fire(power);
   const mx = PIVOT.x + d.x * 1.9, my = PIVOT.y + d.y * 1.9;
   for (let i = 0; i < 22; i++) {
     const a = rad(aimDeg) + (Math.random() - 0.5) * 1.2, s = 2 + Math.random() * 6;
@@ -425,7 +429,7 @@ function update(dt) {
     tree.om += alpha * dt;
     tree.th += tree.om * dt;
 
-    if (flipsSoFar() > stunt.n) { stunt.n = flipsSoFar(); stunt.t = 0; }
+    if (flipsSoFar() > stunt.n) { stunt.n = flipsSoFar(); stunt.t = 0; sfx.stunt(stunt.n); }
     if (!trail.length || tree.t - trail[trail.length - 1].t > 0.05) trail.push({ x: tree.x, y: tree.y, t: tree.t });
 
     const pen = penetration();
@@ -446,15 +450,18 @@ function update(dt) {
       if (Math.abs(tilt) <= CFG.standTilt) {
         state = 'planted';
         result = { type: Math.abs(tilt) <= CFG.perfectTilt ? 'perfect' : 'stand', tilt };
+        sfx.plant(result.type === 'perfect');
         plant(bx, TRUNK_BOTTOM, PLANT_DEPTH, tree.upright);
       } else if (Math.abs(flipTilt) <= CFG.standTilt) {
         state = 'planted';
         result = { type: 'upside', tilt: 180 + flipTilt };
+        sfx.upside();
         plant(tipX, TIP, 0.7, flipUp + Math.PI);
         tree.th = tree.target + normAng(tree.th - tree.target);
       } else {
         state = 'crashed';
         result = { type: 'crash', tilt };
+        sfx.crash();
         tree.target = tree.upright + Math.sign(tilt || 1) * Math.PI / 2;
       }
     }
@@ -523,6 +530,11 @@ function saveEntry() {
 }
 
 function finish() {
+  finishScore();
+  sfx.score(result.score > 0);
+  if (result.newBest || result.newBestRound) sfx.best();
+}
+function finishScore() {
   state = 'result'; resultT = 0;
   const landedAt = result.type === 'crash' ? tree.x : tree.plantX;
   if (mode === 'target') {
@@ -570,7 +582,102 @@ function finish() {
 // ---------------------------------------------------------------------------
 // Input
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Sound: everything is synthesised with Web Audio, no files to load
+// ---------------------------------------------------------------------------
+const sfx = (() => {
+  let ac = null, master = null, noiseBuf = null, whoosh = null, charge = null;
+  let on = true; try { on = localStorage.getItem('treetoss.sound') !== 'off'; } catch { }
+  function init() {
+    if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    ac = new AC(); master = ac.createGain(); master.gain.value = on ? 0.6 : 0; master.connect(ac.destination);
+    noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    // looping whoosh for flight: filtered noise, volume and pitch follow speed and spin
+    const src = ac.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2;
+    const g = ac.createGain(); g.gain.value = 0;
+    src.connect(bp).connect(g).connect(master); src.start();
+    whoosh = { bp, g };
+    // power hum while charging
+    const o = ac.createOscillator(); o.type = 'triangle';
+    const cg = ac.createGain(); cg.gain.value = 0;
+    o.connect(cg).connect(master); o.start();
+    charge = { o, g: cg };
+  }
+  const t0 = () => ac.currentTime;
+  function tone(freq, dur, { type = 'sine', vol = 0.3, at = 0, slide = 0 } = {}) {
+    if (!ac) return;
+    const o = ac.createOscillator(), g = ac.createGain(), t = t0() + at;
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq * slide), t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(master); o.start(t); o.stop(t + dur + 0.05);
+  }
+  function noise(dur, { vol = 0.4, freq = 800, type = 'lowpass', at = 0, sweep = 0 } = {}) {
+    if (!ac) return;
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), t = t0() + at;
+    src.buffer = noiseBuf; f.type = type; f.frequency.setValueAtTime(freq, t);
+    if (sweep) f.frequency.exponentialRampToValueAtTime(freq * sweep, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(master); src.start(t, Math.random()); src.stop(t + dur + 0.05);
+  }
+  return {
+    init,
+    get on() { return on; },
+    toggle() {
+      on = !on; try { localStorage.setItem('treetoss.sound', on ? 'on' : 'off'); } catch { }
+      init(); if (master) master.gain.setTargetAtTime(on ? 0.6 : 0, t0(), 0.02);
+      if (on) tone(880, 0.12, { vol: 0.2 });
+    },
+    fire(p) {   // big pneumatic thwump
+      tone(140 - p * 50, 0.35, { type: 'sine', vol: 0.8, slide: 0.35 });
+      noise(0.3, { vol: 0.5 + p * 0.3, freq: 1800, sweep: 0.15 });
+    },
+    plant(perfect) {   // crunch into the snow, then a bell for a perfect one
+      noise(0.25, { vol: 0.7, freq: 900, sweep: 0.3 });
+      tone(90, 0.2, { vol: 0.5, slide: 0.5 });
+      if (perfect) [1318, 1760, 2637].forEach((f, i) => tone(f, 0.9, { vol: 0.14, at: 0.08 + i * 0.09 }));
+      else tone(988, 0.5, { vol: 0.12, at: 0.08 });
+    },
+    upside() {   // sad trombone
+      noise(0.25, { vol: 0.6, freq: 900, sweep: 0.3 });
+      [[392, 0.32], [370, 0.32], [349, 0.32], [330, 0.9]].forEach(([f, d], i) =>
+        tone(f, d, { type: 'sawtooth', vol: 0.12, at: 0.25 + i * 0.34, slide: i === 3 ? 0.92 : 1 }));
+    },
+    crash() {   // thud and a branchy rustle
+      tone(70, 0.4, { vol: 0.8, slide: 0.5 });
+      noise(0.5, { vol: 0.5, freq: 2500, type: 'bandpass', sweep: 0.3 });
+    },
+    stunt(n) {   // rising arpeggio, longer for more flips
+      const base = 523 * Math.pow(1.06, Math.min(n, 6) - 1);
+      [1, 1.26, 1.5, 2].slice(0, 2 + Math.min(n, 2)).forEach((k, i) => tone(base * k, 0.25, { type: 'square', vol: 0.07, at: i * 0.07 }));
+    },
+    score(good) {   // points awarded
+      if (good) [784, 988, 1175].forEach((f, i) => tone(f, 0.3, { type: 'triangle', vol: 0.18, at: 0.3 + i * 0.08 }));
+    },
+    best() {   // new best fanfare
+      [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i === 5 ? 0.7 : 0.18, { type: 'square', vol: 0.08, at: 0.9 + i * 0.12 }));
+    },
+    click() { tone(660, 0.06, { type: 'square', vol: 0.06 }); },
+    frame() {   // called every frame: flight whoosh and charge hum
+      if (!ac || !whoosh) return;
+      const now = t0(), flying = state === 'flight';
+      const sp = flying ? Math.hypot(tree.vx - wind_now(), tree.vy) : 0, spin = flying ? Math.abs(tree.om) : 0;
+      whoosh.g.gain.setTargetAtTime(flying ? Math.min(0.35, sp * 0.004 + spin * 0.01) : 0, now, 0.05);
+      whoosh.bp.frequency.setTargetAtTime(300 + sp * 12 + spin * 60, now, 0.05);
+      const ch = state === 'charging';
+      charge.g.gain.setTargetAtTime(ch ? 0.06 : 0, now, 0.03);
+      charge.o.frequency.setTargetAtTime(110 + power * 330, now, 0.02);
+    },
+  };
+})();
+const wind_now = () => wind.now || 0;
+addEventListener('pointerdown', () => sfx.init(), true);
+
 addEventListener('keydown', e => {
+  sfx.init();
   if (settingsOpen) { if (e.key === 'Escape' || e.key === 's' || e.key === 'S') toggleTune(false); return; }
   if (e.target.tagName === 'INPUT') return;
   if (state === 'result' && result.entry?.editing) {
@@ -592,6 +699,7 @@ addEventListener('keydown', e => {
     if (order[+e.key - 1]) menuSel = order[+e.key - 1];
     if (e.key === ' ' || e.key === 'Enter' || order[+e.key - 1]) setMode(menuSel);
     if (e.key === 's' || e.key === 'S' || e.key === 't' || e.key === 'T') toggleTune(true);
+    if (e.key === 'n' || e.key === 'N') sfx.toggle();
     return;
   }
   if (e.key === ' ') {
@@ -600,6 +708,7 @@ addEventListener('keydown', e => {
   }
   if (e.key === 'Escape' && state !== 'charging' && (!daily || state === 'result')) reset();   // abandon a bad throw (not in the daily)
   if ((e.key === 'r' || e.key === 'R') && !daily) reset();
+  if (e.key === 'n' || e.key === 'N') sfx.toggle();
   if (e.key === 'h' || e.key === 'H') { showHints = !showHints; try { localStorage.setItem('treetoss.hints', showHints ? 'on' : 'off'); } catch { } }
   if ((e.key === 'm' || e.key === 'M') && state !== 'charging') goMenu();
 });
@@ -964,6 +1073,9 @@ document.getElementById('shareBtn').addEventListener('click', async e => {
 // Touch-only HTML buttons, shown when they apply
 let nameBoxOpen = false;
 function syncButtons() {
+  document.body.classList.toggle('onmenu', state === 'menu');
+  const sb = document.getElementById('soundBtn'), icon = sfx.on ? '🔊' : '🔇';
+  if (sb.textContent !== icon) sb.textContent = icon;
   const show = (id, on, how = 'block') => { const el = document.getElementById(id), v = on ? how : 'none'; if (el.style.display !== v) el.style.display = v; };
   show('newBtn', isTouch && !daily && (state === 'flight' || state === 'planted' || state === 'crashed'));
   show('hintBtn', isTouch && mode === 'target' && (state === 'aim' || state === 'charging'));
@@ -974,6 +1086,7 @@ function syncButtons() {
   show('nameBox', wantName, 'flex');
   show('shareBtn', shareable() && resultT > 1.2);
 }
+document.getElementById('soundBtn').addEventListener('click', e => { sfx.toggle(); e.currentTarget.blur(); });
 document.getElementById('newBtn').addEventListener('click', e => { reset(); e.target.blur(); });
 document.getElementById('hintBtn').addEventListener('click', e => {
   showHints = !showHints; try { localStorage.setItem('treetoss.hints', showHints ? 'on' : 'off'); } catch { }
@@ -1091,7 +1204,7 @@ function drawMenu() {
   ctx.globalAlpha = 1;
   ctx.fillStyle = '#5c6f82'; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
   ctx.fillText(isTouch ? 'Drag up / down to aim  ·  hold 🔥 for power  ·  hold left / right of the screen to spin'
-    : 'In game: ↑ ↓ aim  ·  hold SPACE for power  ·  ← → spin the tree  ·  Esc new tree  ·  M back to this menu  ·  S nerdy things', W / 2, H - 22);
+    : 'In game: ↑ ↓ aim  ·  hold SPACE for power  ·  ← → spin the tree  ·  Esc new tree  ·  M back to this menu  ·  S nerdy things  ·  N sound', W / 2, H - 22);
 }
 
 function drawHUD() {
@@ -1266,6 +1379,7 @@ function drawHUD() {
 }
 
 function render(dt) {
+  sfx.frame();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   drawBackground(dt);
 
