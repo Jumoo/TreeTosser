@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Tree Tosser</title>
 <meta name="description" content="Fire Christmas trees out of a netting machine and land them the right way up. A festive browser game: hit the target, pull off stunts, top the leaderboard.">
 <meta name="theme-color" content="#4ea8de">
@@ -25,7 +25,30 @@
 <meta name="twitter:image:alt" content="Tree Tosser: a cartoon Christmas tree flying from a red netting machine towards a target on a snowy hill">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #8fd0f5; font-family: "Trebuchet MS", system-ui, sans-serif; }
-  canvas { display: block; width: 100vw; height: 100vh; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; touch-action: none; }
+  /* touch devices */
+  .touch #modeBtn { right: auto; left: 12px; bottom: 12px; }
+  .tbtn { position: fixed; display: none; font-size: 15px; padding: 6px 14px; border-width: 3px; border-radius: 12px; box-shadow: 0 4px 0 #1d3557; background: #fff; }
+  #newBtn { left: 120px; bottom: 12px; }
+  #hintBtn { left: 120px; bottom: 12px; }
+  #shareBtn { position: fixed; left: 50%; bottom: 13%; transform: translateX(-50%); display: none; background: #25d366; color: #fff;
+    text-shadow: 0 2px 0 #1d3557; font-size: 20px; }
+  #shareBtn:hover { transform: translateX(-50%) translateY(-2px); }
+  #shareBtn:active { transform: translateX(-50%) translateY(4px); }
+  #nameBox { position: fixed; left: 50%; bottom: 14%; transform: translateX(-50%); display: none; gap: 10px; align-items: center; }
+  #nameBox input { font: bold 26px "Trebuchet MS", sans-serif; width: 11ch; padding: 8px 12px; border: 4px solid #ffd166; border-radius: 14px;
+    background: #1d3557; color: #fff; text-transform: uppercase; text-align: center; -webkit-user-select: text; user-select: text; }
+  #rotate { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    background: #4ea8de; color: #fff; font: bold 26px "Trebuchet MS", sans-serif; text-align: center; z-index: 10; }
+  #rotate .ph { font-size: 72px; animation: turn 1.6s ease-in-out infinite; }
+  @keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+  @media (orientation: portrait) { .touch #rotate { display: flex; } }
+  .touch .chunky { font-size: 14px; padding: 5px 12px; border-width: 3px; border-radius: 12px; box-shadow: 0 3px 0 #1d3557; }
+  .touch #tuneBtn { bottom: 10px; right: 10px; }
+  .touch #shareBtn { font-size: 16px; bottom: 10px; }
+  .touch #nameBox { bottom: 10px; }
+  .touch #nameBox input { font-size: 20px; padding: 4px 10px; }
   #modeBtn { position: fixed; right: 14px; bottom: 40px; background: #fff; font-size: 15px; padding: 6px 16px; border-width: 3px; border-radius: 12px; box-shadow: 0 4px 0 #1d3557; }
   .chunky { font: bold 18px "Trebuchet MS", sans-serif; padding: 10px 22px; border: 4px solid #1d3557; border-radius: 16px;
     color: #1d3557; cursor: pointer; box-shadow: 0 6px 0 #1d3557; transition: transform .08s, box-shadow .08s; }
@@ -52,6 +75,12 @@
 <body>
 <canvas id="c"></canvas>
 <button id="tuneBtn" class="chunky" title="Nerdy things (S)">🤓 Nerdy Things</button>
+<button id="shareBtn" class="chunky">📤 Share my score</button>
+<button id="newBtn" class="chunky tbtn">↻ New tree</button>
+<button id="hintBtn" class="chunky tbtn">💡 Hints</button>
+<form id="nameBox"><input id="nameInput" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="NAME" enterkeyhint="done">
+  <button class="chunky" type="submit" style="background:#52b788">Save</button><button class="chunky" type="button" id="nameSkip" style="background:#fff">Skip</button></form>
+<div id="rotate"><div class="ph">📱</div><div>Turn your phone sideways<br>to toss some trees</div></div>
 <button id="modeBtn" class="chunky" title="Back to the menu (M / Esc)">☰ Menu</button>
 <div id="tuneWrap"><div id="tune"><h2>NERDY THINGS</h2><div id="tuneRows"></div>
   <div class="btns"><button id="tuneReset" class="chunky" style="background:#fff">↺ Reset</button><button id="tuneDone" class="chunky" style="background:#52b788">✔ Done</button></div></div></div>
@@ -129,9 +158,14 @@ const PLANT_DEPTH = 0.35;      // how far the trunk sinks into the snow on a goo
 
 const cvs = document.getElementById('c'), ctx = cvs.getContext('2d');
 let W, H, DPR, groundY;
+let U = 1;          // HUD scale: the HUD is laid out for ~1100x760 and shrunk to fit smaller screens
+let VIEW_W = 0;     // real screen width (W is swapped for the virtual width while the HUD draws)
+const isTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+if (isTouch) document.body.classList.add('touch');
 function resize() {
-  DPR = window.devicePixelRatio || 1; W = innerWidth; H = innerHeight;
-  cvs.width = W * DPR; cvs.height = H * DPR; groundY = H - 90;
+  DPR = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight; VIEW_W = W;
+  U = Math.max(0.45, Math.min(1, H / 760, W / 1100));
+  cvs.width = W * DPR; cvs.height = H * DPR; groundY = H - Math.round(90 * U);
 }
 addEventListener('resize', resize); resize();
 
@@ -199,6 +233,11 @@ function hintPower() {
 const difficulty = t => Math.round((1 + (t - TARGET_MIN) / 100) * 10) / 10;
 
 function newTarget() { target = Math.round(TARGET_MIN + Math.random() * (TARGET_MAX - TARGET_MIN)); }
+function goFullscreen() {
+  if (!isTouch || document.fullscreenElement) return;
+  const el = document.documentElement;
+  (el.requestFullscreen?.() || Promise.reject()).then(() => screen.orientation?.lock?.('landscape')).catch(() => { });
+}
 function setMode(m) {
   mode = m; try { localStorage.setItem('treetoss.mode', m); } catch { }
   round = { shots: [], total: 0 }; reset();
@@ -245,7 +284,7 @@ function fire() {
   tree.om = (Math.random() < 0.5 ? -1 : 1) * CFG.launchSpin * power * (0.5 + Math.random() * 0.5);
   phases = [0, 0, 0].map(() => Math.random() * Math.PI * 2);
   lastTrail = trail; trail = [];
-  tree.th0 = tree.th; stunt.n = 0; stunt.t = 99;
+  tree.th0 = tree.th; stunt.n = 0; stunt.t = 99; touch.spin.clear();
   state = 'flight';
   const mx = PIVOT.x + d.x * 1.9, my = PIVOT.y + d.y * 1.9;
   for (let i = 0; i < 22; i++) {
@@ -337,7 +376,7 @@ function update(dt) {
     tree.x += tree.vx * dt; tree.y += tree.vy * dt;
     tree.t += dt;
 
-    const input = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0); // right = clockwise
+    const input = Math.max(-1, Math.min(1, (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0) + touchSpin())); // right = clockwise
     tree.control = 1 / (1 + sp / CFG.controlFalloff);
     tree.wobble = CFG.wobbleBase * (1 + (sp / CFG.wobbleSpeed) ** 2) * (1 + Math.max(0, tree.x) / CFG.wobbleDist);
     const alpha = input * CFG.playerTorque * tree.control
@@ -359,6 +398,7 @@ function update(dt) {
       tree.th = tree.upright + normAng(tree.th - tree.upright);
       const tilt = deg(tree.th - tree.upright);
       snowBurst(pen.x, 14 + Math.min(30, Math.abs(tree.vy) | 0), 3 + Math.abs(tree.vy) * 0.3);
+      try { navigator.vibrate?.(40); } catch { }
       tree.vy = 0;
       // upside down: the star end hits first, close to straight into the slope
       const tipX = tree.x + TIP * Math.sin(tree.th);
@@ -413,8 +453,9 @@ function update(dt) {
   particles = particles.filter(p => p.life > 0);
 
   // camera
-  let targetScale = BASE_SCALE;
-  if (state !== 'aim' && state !== 'charging' && state !== 'menu') targetScale = Math.min(BASE_SCALE, (groundY - 130) / (Math.max(0, tree.y, groundH(tree.x) + 3) + 5));
+  const base = BASE_SCALE * Math.max(0.6, U);   // smaller world on small screens
+  let targetScale = base;
+  if (state !== 'aim' && state !== 'charging' && state !== 'menu') targetScale = Math.min(base, (groundY - 130 * U) / (Math.max(0, tree.y, groundH(tree.x) + 3) + 5));
   scale += (targetScale - scale) * Math.min(1, dt * 3);
   camX = Math.max(tree.x, (W * 0.2) / scale);
 }
@@ -512,7 +553,7 @@ addEventListener('keydown', e => {
   if (e.key === 'h' || e.key === 'H') { showHints = !showHints; try { localStorage.setItem('treetoss.hints', showHints ? 'on' : 'off'); } catch { } }
   if ((e.key === 'm' || e.key === 'M') && state !== 'charging') goMenu();
 });
-const cardAt = (x, y) => menuCards.find(c => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h);
+const cardAt = (x, y) => (x /= U, y /= U, menuCards.find(c => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h));
 cvs.addEventListener('mousemove', e => {
   if (state !== 'menu') { cvs.style.cursor = ''; return; }
   const c = cardAt(e.clientX, e.clientY);
@@ -522,8 +563,42 @@ cvs.addEventListener('mousemove', e => {
 cvs.addEventListener('click', e => {
   if (state !== 'menu' || settingsOpen) return;
   const c = cardAt(e.clientX, e.clientY);
-  if (c) { cvs.style.cursor = ''; setMode(c.mode); }
+  if (c) { cvs.style.cursor = ''; goFullscreen(); setMode(c.mode); }
 });
+// Touch: drag to aim, hold the fire button for power, hold left / right half of the screen to spin
+const touch = { aimId: null, aimY: 0, fireId: null, spin: new Map() };
+let fireBtn = { x: -999, y: -999, r: 0 };   // in HUD (virtual) coordinates, set when drawn
+const sideOf = x => (x < W / 2 ? -1 : 1);
+cvs.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' || settingsOpen) return;
+  const vx = e.clientX / U, vy = e.clientY / U;
+  if (state === 'aim' || state === 'charging') {
+    if (state === 'aim' && Math.hypot(vx - fireBtn.x, vy - fireBtn.y) < fireBtn.r * 1.25) {
+      touch.fireId = e.pointerId; state = 'charging'; chargeT = 0; power = 0;
+    } else if (touch.aimId === null) { touch.aimId = e.pointerId; touch.aimY = e.clientY; }
+  } else if (state === 'flight') {
+    touch.spin.set(e.pointerId, sideOf(e.clientX));
+  } else if (state === 'result' && !result.entry?.editing) {
+    reset();
+  }
+  try { cvs.setPointerCapture(e.pointerId); } catch { }
+});
+cvs.addEventListener('pointermove', e => {
+  if (e.pointerId === touch.aimId && (state === 'aim' || state === 'charging')) {
+    aimDeg = Math.max(ANGLE_MIN, Math.min(ANGLE_MAX, aimDeg + (touch.aimY - e.clientY) * 0.3));
+    touch.aimY = e.clientY;
+  }
+  if (touch.spin.has(e.pointerId)) touch.spin.set(e.pointerId, sideOf(e.clientX));
+});
+function endTouch(e) {
+  if (e.pointerId === touch.fireId) { touch.fireId = null; if (state === 'charging') fire(); }
+  if (e.pointerId === touch.aimId) touch.aimId = null;
+  touch.spin.delete(e.pointerId);
+}
+cvs.addEventListener('pointerup', endTouch);
+cvs.addEventListener('pointercancel', endTouch);
+const touchSpin = () => { let t = 0; for (const v of touch.spin.values()) t += v; return Math.sign(t); };
+
 addEventListener('keyup', e => {
   keys[e.key] = false;
   if (e.key === ' ' && state === 'charging') fire();
@@ -535,7 +610,7 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 // ---------------------------------------------------------------------------
 const OUTLINE = '#1d3557';
 let LW = 0.07; // world-space outline width, adjusted for zoom
-const toScreenX = wx => W * 0.35 + (wx - camX) * scale;
+const toScreenX = wx => VIEW_W * 0.35 + (wx - camX) * scale;
 
 function shape(fill, build, stroke = true) {
   ctx.beginPath(); build(); ctx.closePath();
@@ -754,6 +829,83 @@ function drawTrail(pts, color) {
 }
 
 
+const PRESS = isTouch ? 'TAP' : 'SPACE';
+
+// On-screen controls for touch: fire button while aiming, spin pads in flight (HUD coordinates)
+function drawTouchControls() {
+  const pad = (x, y, r, label, on, fill) => {
+    ctx.globalAlpha = on ? 0.95 : 0.55;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill();
+    ctx.lineWidth = 5; ctx.strokeStyle = OUTLINE; ctx.stroke();
+    ctx.globalAlpha = 1;
+    textOut(label, x, y + 2, r * 0.62, '#fff', 'center');
+  };
+  if (state === 'aim' || state === 'charging') {
+    const charging = state === 'charging', r = 78 + (charging ? Math.sin(performance.now() / 90) * 4 : 0);
+    fireBtn = { x: W - 130, y: groundY - 150, r: 78 };
+    pad(fireBtn.x, fireBtn.y, r, '🔥', true, charging ? '#e63946' : '#f4a261');
+    textOut(charging ? 'LET GO!' : 'HOLD', fireBtn.x, fireBtn.y + 106, 24, '#fff', 'center');
+    if (state === 'aim') textOut('↕ drag to aim', 110, groundY - 470 > 120 ? groundY - 470 : 120, 20, '#fff');
+  } else {
+    fireBtn = { x: -999, y: -999, r: 0 };
+  }
+  if (state === 'flight') {
+    const s = touchSpin();
+    pad(110, groundY - 120, 64, '⟲', s < 0, '#4dabf7');
+    pad(W - 110, groundY - 120, 64, '⟳', s > 0, '#4dabf7');
+  }
+}
+
+// Share a finished score (native share sheet on phones: WhatsApp, Messages...; clipboard otherwise)
+const SITE = 'https://toss.jumoo.co.uk';
+function shareable() {
+  if (state !== 'result' || !result || result.entry?.editing) return false;
+  return mode === 'target' ? roundOver() && round.total > 0 : result.mult > 0;
+}
+function shareText() {
+  if (mode === 'target') return `🎄 I scored ${round.total} points in Tree Tosser (${round.shots.join(' + ')}). Can you beat it?`;
+  const flips = result.flips ? ` with ${result.flips} flip${result.flips > 1 ? 's' : ''}` : '';
+  return `🎄 I fired a Christmas tree ${result.dist.toFixed(1)} m${flips} and landed it upright: ${result.score.toFixed(1)} points in Tree Tosser. Can you beat it?`;
+}
+document.getElementById('shareBtn').addEventListener('click', async e => {
+  const btn = e.currentTarget, text = shareText();
+  btn.blur();
+  try {
+    if (navigator.share) { await navigator.share({ title: 'Tree Tosser', text, url: SITE }); return; }
+  } catch (err) { if (err?.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(`${text} ${SITE}`); btn.textContent = '✔ Copied - paste it anywhere'; }
+  catch { window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${SITE}`)}`, '_blank'); }
+  setTimeout(() => { btn.textContent = '📤 Share my score'; }, 2500);
+});
+
+// Touch-only HTML buttons, shown when they apply
+let nameBoxOpen = false;
+function syncButtons() {
+  const show = (id, on, how = 'block') => { const el = document.getElementById(id), v = on ? how : 'none'; if (el.style.display !== v) el.style.display = v; };
+  show('newBtn', isTouch && (state === 'flight' || state === 'planted' || state === 'crashed'));
+  show('hintBtn', isTouch && mode === 'target' && (state === 'aim' || state === 'charging'));
+  document.getElementById('hintBtn').textContent = showHints ? '💡 Hints on' : '💡 Hints off';
+  const wantName = isTouch && state === 'result' && !!result?.entry?.editing;
+  if (wantName && !nameBoxOpen) document.getElementById('nameInput').value = result.entry.name;
+  nameBoxOpen = wantName;
+  show('nameBox', wantName, 'flex');
+  show('shareBtn', shareable() && resultT > 1.2);
+}
+document.getElementById('newBtn').addEventListener('click', e => { reset(); e.target.blur(); });
+document.getElementById('hintBtn').addEventListener('click', e => {
+  showHints = !showHints; try { localStorage.setItem('treetoss.hints', showHints ? 'on' : 'off'); } catch { }
+  e.target.blur();
+});
+document.getElementById('nameInput').addEventListener('input', e => {
+  if (result?.entry) result.entry.name = e.target.value.toUpperCase().replace(/[^\w .!'-]/g, '').slice(0, 12);
+});
+document.getElementById('nameBox').addEventListener('submit', e => {
+  e.preventDefault(); if (result?.entry?.editing) saveEntry(); document.activeElement?.blur();
+});
+document.getElementById('nameSkip').addEventListener('click', () => {
+  if (result?.entry) { result.entry.editing = false; result.entry.skipped = true; } document.activeElement?.blur();
+});
+
 // Slow, gentle fade in and out (never fully hidden) for the "press SPACE" prompt
 function promptPulse(str, y, t) {
   ctx.globalAlpha = Math.min(1, t / 0.4) * (0.55 + 0.45 * Math.cos(t * Math.PI / 1.1));
@@ -765,6 +917,10 @@ function promptPulse(str, y, t) {
 function drawEntry(y, t) {
   const en = result.entry;
   if (!en || en.skipped) return y - 44;
+  if (en.editing && isTouch) {
+    textOut('NEW HIGH SCORE!  ENTER YOUR NAME', W / 2, y, 26, '#ffd166', 'center');
+    return y + 60;
+  }
   if (en.editing) {
     textOut('NEW HIGH SCORE!  TYPE YOUR NAME', W / 2, y, 22, '#ffd166', 'center');
     const caret = Math.floor(t * 2.5) % 2 ? '_' : ' ';
@@ -842,10 +998,11 @@ function drawMenu() {
   const rows = Math.max(3, Math.min(BOARD_SIZE, Math.floor((H - by - 90) / 24)));
   drawBoard(menuSel, W / 2, by + 40, Math.min(rows, stacked ? BOARD_SIZE : 5));
   ctx.globalAlpha = 0.55 + 0.45 * Math.cos(t * Math.PI / 1.1);
-  textOut('← → choose  ·  SPACE to play', W / 2, by, 22, '#fff', 'center');
+  textOut(isTouch ? 'Tap a mode to play' : '← → choose  ·  SPACE to play', W / 2, by, 22, '#fff', 'center');
   ctx.globalAlpha = 1;
   ctx.fillStyle = '#5c6f82'; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText('In game: ↑ ↓ aim  ·  hold SPACE for power  ·  ← → spin the tree  ·  M / Esc back to this menu  ·  S nerdy things', W / 2, H - 22);
+  ctx.fillText(isTouch ? 'Drag up / down to aim  ·  hold 🔥 for power  ·  hold left / right of the screen to spin'
+    : 'In game: ↑ ↓ aim  ·  hold SPACE for power  ·  ← → spin the tree  ·  M / Esc back to this menu  ·  S nerdy things', W / 2, H - 22);
 }
 
 function drawHUD() {
@@ -934,7 +1091,7 @@ function drawHUD() {
   }
 
   // Target mode: announce an off-screen target in big letters at the start of each round
-  if (mode === 'target' && (state === 'aim' || state === 'charging') && toScreenX(target) > W - 40) {
+  if (mode === 'target' && (state === 'aim' || state === 'charging') && toScreenX(target) > VIEW_W - 40) {
     const hold = 2.5, fade = 0.6;
     const a = bannerT < hold ? 1 : Math.max(0, 1 - (bannerT - hold) / fade);
     if (a > 0) {
@@ -1000,7 +1157,7 @@ function drawHUD() {
       if (result.newBestRound) { y += 44; popText('NEW BEST TOTAL!', y, 30 + Math.sin(t * 8) * 2, '#ffd166', 1.1); }
       y += 44;
       y = drawEntry(y + 44, t);
-      if (t > 1 && !result.entry?.editing) promptPulse(roundOver() ? 'SPACE ▶ play again' : 'SPACE ▶ next round', y, t - 1);
+      if (t > 1 && !result.entry?.editing) promptPulse(`${PRESS} ▶ ${roundOver() ? 'play again' : 'next round'}`, y, t - 1);
     } else {
       popText(`${result.dist.toFixed(1)} m`, y, big, '#fff', 0.3);
       y += big * 0.75;
@@ -1009,12 +1166,13 @@ function drawHUD() {
       if (result.newBest) { y += 46; popText('NEW BEST!', y, 32 + Math.sin(t * 8) * 2, '#ffd166', 0.8); }
       y += 46;
       y = drawEntry(y + 46, t);
-      if (t > 0.8 && !result.entry?.editing) promptPulse('SPACE ▶ another tree', y, t - 0.8);
+      if (t > 0.8 && !result.entry?.editing) promptPulse(`${PRESS} ▶ another tree`, y, t - 0.8);
     }
   }
 
   ctx.fillStyle = '#5c6f82'; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText('↑ ↓ aim  ·  hold SPACE, release to fire  ·  ← → spin the tree (tip first flies furthest)  ·  SPACE in flight = new tree  ·  H hints  ·  M menu', W / 2, H - 22);
+  if (!isTouch) ctx.fillText('↑ ↓ aim  ·  hold SPACE, release to fire  ·  ← → spin the tree (tip first flies furthest)  ·  SPACE in flight = new tree  ·  H hints  ·  M menu', W / 2, H - 22);
+  else drawTouchControls();
 }
 
 function render(dt) {
@@ -1063,7 +1221,12 @@ function render(dt) {
 
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   drawSnow(dt);
-  drawHUD();
+  syncButtons();
+  // HUD is drawn on a virtual screen scaled by U, so the same layout fits a phone
+  const rW = W, rH = H, rG = groundY;
+  W = rW / U; H = rH / U; groundY = rG / U;
+  ctx.setTransform(DPR * U, 0, 0, DPR * U, 0, 0);
+  try { drawHUD(); } finally { W = rW; H = rH; groundY = rG; }
 }
 
 // ---------------------------------------------------------------------------
