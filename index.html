@@ -178,9 +178,23 @@ let tree, camX = 0, scale = BASE_SCALE, prevCamPx = 0;
 let trail = [], lastTrail = [], particles = [], result = null, settleT = 0;
 let phases = [0, 0, 0];
 const wind = { base: 0, now: 0, t: 0, phases: [0, 0, 0] };
+// Daily challenge: everyone gets the same targets, wind and hills, worked out from the date
+let daily = false, rnd = Math.random;
+let terr = [0, 0, 0];                      // hill phase offsets (0 = the usual hills)
+const mulberry32 = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const hashStr = str => { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
+const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const dayNum = key => Math.round((new Date(key + 'T12:00') - new Date('2026-12-01T12:00')) / 864e5) + 1;
+function loadDaily() {
+  const key = todayKey();
+  let d = null; try { d = JSON.parse(localStorage.getItem('treetoss.daily') || 'null'); } catch { }
+  return d && d.day === key ? d : { day: key, shots: [], done: false };
+}
+function saveDaily(d) { try { localStorage.setItem('treetoss.daily', JSON.stringify(d)); } catch { } }
+function loadStreak() { try { return JSON.parse(localStorage.getItem('treetoss.streak') || 'null') || { last: '', n: 0 }; } catch { return { last: '', n: 0 }; } }
 function newWind() {
-  wind.base = (Math.random() * 2 - 1) * CFG.windMax;
-  wind.phases = [0, 0, 0].map(() => Math.random() * Math.PI * 2);
+  wind.base = (rnd() * 2 - 1) * CFG.windMax;
+  wind.phases = [0, 0, 0].map(() => rnd() * Math.PI * 2);
 }
 // Gusts: slow swell plus sharper bursts, roughly [-1, 1]
 const gustNoise = t => 0.55 * Math.sin(t * 0.25 + wind.phases[0]) + 0.35 * Math.sin(t * 0.53 + wind.phases[1]) + 0.1 * Math.sin(t * 1.3 + wind.phases[2]);
@@ -216,7 +230,7 @@ function predictRange(p, angleDeg) {
 }
 let hintCache = { key: '', power: null };
 function hintPower() {
-  const key = `${aimDeg.toFixed(1)}|${target}|${Math.round(wind.now * 4)}|${CFG.minSpeed}|${CFG.maxSpeed}|${CFG.airDrag}|${CFG.dragTrunkFirst}|${CFG.gravity}`;
+  const key = `${aimDeg.toFixed(1)}|${target}|${terr[0]}|${Math.round(wind.now * 4)}|${CFG.minSpeed}|${CFG.maxSpeed}|${CFG.airDrag}|${CFG.dragTrunkFirst}|${CFG.gravity}`;
   if (key !== hintCache.key) {
     let p = null;
     if (predictRange(1, aimDeg) >= target && predictRange(0, aimDeg) <= target) {
@@ -232,15 +246,33 @@ function hintPower() {
 // Longer targets are harder, so they pay more: x1 at TARGET_MIN, +1 for every extra 100 m
 const difficulty = t => Math.round((1 + (t - TARGET_MIN) / 100) * 10) / 10;
 
-function newTarget() { target = Math.round(TARGET_MIN + Math.random() * (TARGET_MAX - TARGET_MIN)); }
+function newTarget() { target = Math.round(TARGET_MIN + rnd() * (TARGET_MAX - TARGET_MIN)); }
 function goFullscreen() {
   if (!isTouch || document.fullscreenElement) return;
   const el = document.documentElement;
   (el.requestFullscreen?.() || Promise.reject()).then(() => screen.orientation?.lock?.('landscape')).catch(() => { });
 }
 function setMode(m) {
+  if (m === 'daily') { startDaily(); return; }
+  leaveDaily();
   mode = m; try { localStorage.setItem('treetoss.mode', m); } catch { }
   round = { shots: [], total: 0 }; reset();
+}
+let dailyMsg = { text: '', t: 99 };
+function startDaily() {
+  const d = loadDaily();
+  if (d.done) { shareScore(dailyShareText(d)).then(m => { if (m) dailyMsg = { text: m, t: 0 }; }); return; }
+  const seed = hashStr('tree-tosser|' + d.day), r = mulberry32(seed);
+  terr = [r() * 6.28, r() * 6.28, r() * 6.28];
+  daily = true; mode = 'target';
+  round = { shots: d.shots.slice(), total: d.shots.reduce((a, b) => a + b, 0) };
+  reset();
+}
+function leaveDaily() {
+  if (!daily) return;
+  daily = false; rnd = Math.random; terr = [0, 0, 0];
+  try { mode = localStorage.getItem('treetoss.mode') || 'target'; } catch { mode = 'target'; }
+  round = { shots: [], total: 0 };
 }
 // Title screen
 let menuSel = 'distance', menuT = 0, menuCards = [];
@@ -254,7 +286,7 @@ const TAGLINES = [
   'No reindeer were harmed. Several pines were.',
 ];
 let tagline = TAGLINES[0];
-function goMenu() { reset(); state = 'menu'; menuSel = mode; menuT = 0; tagline = TAGLINES[Math.floor(Math.random() * TAGLINES.length)]; }
+function goMenu() { leaveDaily(); reset(); state = 'menu'; menuSel = mode; menuT = 0; tagline = TAGLINES[Math.floor(Math.random() * TAGLINES.length)]; }
 // Snow pool; CFG.snow decides how many are drawn. Bigger flakes fall faster (feel closer).
 const flakes = Array.from({ length: 1200 }, () => {
   const near = Math.random() ** 3;
@@ -271,7 +303,11 @@ function loadTree() {
   tree = { x: PIVOT.x - d.x * 0.5, y: PIVOT.y - d.y * 0.5, vx: 0, vy: 0, th: Math.atan2(-d.x, -d.y), om: 0, t: 0 };
 }
 function reset() {
-  if (mode === 'target') { if (roundOver()) round = { shots: [], total: 0 }; newTarget(); }
+  if (daily) {
+    if (roundOver()) { goMenu(); return; }
+    rnd = mulberry32(hashStr(`tree-tosser|${loadDaily().day}|${round.shots.length}`));   // same shot for everyone
+    newTarget();
+  } else if (mode === 'target') { if (roundOver()) round = { shots: [], total: 0 }; newTarget(); }
   state = 'aim'; power = 0; result = null; settleT = 0; bannerT = 0; newWind(); loadTree();
 }
 reset();
@@ -281,8 +317,9 @@ function fire() {
   const sp = CFG.minSpeed + (CFG.maxSpeed - CFG.minSpeed) * power;
   loadTree();
   tree.vx = d.x * sp; tree.vy = d.y * sp;
-  tree.om = (Math.random() < 0.5 ? -1 : 1) * CFG.launchSpin * power * (0.5 + Math.random() * 0.5);
-  phases = [0, 0, 0].map(() => Math.random() * Math.PI * 2);
+  tree.om = (rnd() < 0.5 ? -1 : 1) * CFG.launchSpin * power * (0.5 + rnd() * 0.5);
+  phases = [0, 0, 0].map(() => rnd() * Math.PI * 2);
+  if (daily) { const d = loadDaily(); d.shots = [...round.shots, 0]; saveDaily(d); }   // no do-overs: a quit counts as 0
   lastTrail = trail; trail = [];
   tree.th0 = tree.th; stunt.n = 0; stunt.t = 99; touch.spin.clear();
   state = 'flight';
@@ -299,7 +336,7 @@ function fire() {
 function groundH(x) {
   if (x < 12) return 0;
   const t = Math.min(1, (x - 12) / 30), env = t * t * (3 - 2 * t) * (1 + x / 250) * CFG.hilliness;
-  return env * (2.2 * (1 + Math.sin(x * 0.045 - 1.2)) + 1.2 * Math.sin(x * 0.11 + 0.5) + 3 * (1 + Math.sin(x * 0.023 + 2.0)) - 1.5);
+  return env * (2.2 * (1 + Math.sin(x * 0.045 - 1.2 + terr[0])) + 1.2 * Math.sin(x * 0.11 + 0.5 + terr[1]) + 3 * (1 + Math.sin(x * 0.023 + 2.0 + terr[2])) - 1.5);
 }
 const groundSlope = x => (groundH(x + 0.05) - groundH(x - 0.05)) / 0.1;
 // Tree angle (th) that stands square to the slope at x, blended towards vertical by slopeAlign
@@ -347,6 +384,7 @@ function update(dt) {
   const g = CFG.gravity;
   wind.t += dt; bannerT += dt; resultT += dt; stunt.t += dt;
   wind.now = wind.base + CFG.windGust * gustNoise(wind.t);
+  dailyMsg.t += dt;
   if (state === 'menu') { menuT += dt; loadTree(); }
   else if (state === 'aim' || state === 'charging') {
     if (keys.ArrowUp) aimDeg = Math.min(ANGLE_MAX, aimDeg + 40 * dt);
@@ -498,6 +536,16 @@ function finish() {
     result.flipPts = flipPoints(result.flips);
     result.score = Math.round(result.closePts * result.mult * result.diff) + result.flipPts;
     round.shots.push(result.score); round.total += result.score;
+    if (daily) {
+      const d = loadDaily(); d.shots = round.shots.slice(); d.done = roundOver(); saveDaily(d);
+      if (d.done) {
+        const st = loadStreak(), y = new Date(); y.setDate(y.getDate() - 1);
+        const yKey = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`;
+        if (st.last !== d.day) { st.n = st.last === yKey ? st.n + 1 : 1; st.last = d.day; try { localStorage.setItem('treetoss.streak', JSON.stringify(st)); } catch { } }
+        result.streak = st.n;
+      }
+      return;
+    }
     if (roundOver() && round.total > bestRound) {
       bestRound = round.total; result.newBestRound = true;
       try { localStorage.setItem('treetoss.bestRound', bestRound); } catch { }
@@ -537,10 +585,11 @@ addEventListener('keydown', e => {
   if (e.repeat) return;
   keys[e.key] = true;
   if (state === 'menu') {
-    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) menuSel = menuSel === 'target' ? 'distance' : 'target';
-    if (e.key === '1') menuSel = 'target';
-    if (e.key === '2') menuSel = 'distance';
-    if (e.key === ' ' || e.key === 'Enter' || e.key === '1' || e.key === '2') setMode(menuSel);
+    const order = ['target', 'daily', 'distance'], i = order.indexOf(menuSel);
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') menuSel = order[(i + 2) % 3];
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') menuSel = order[(i + 1) % 3];
+    if (order[+e.key - 1]) menuSel = order[+e.key - 1];
+    if (e.key === ' ' || e.key === 'Enter' || order[+e.key - 1]) setMode(menuSel);
     if (e.key === 's' || e.key === 'S' || e.key === 't' || e.key === 'T') toggleTune(true);
     return;
   }
@@ -548,8 +597,8 @@ addEventListener('keydown', e => {
     if (state === 'aim') { state = 'charging'; chargeT = 0; power = 0; }
     else if (state === 'result') reset();     // next tree / next round
   }
-  if (e.key === 'Escape' && state !== 'charging') reset();   // abandon a bad throw
-  if (e.key === 'r' || e.key === 'R') reset();
+  if (e.key === 'Escape' && state !== 'charging' && (!daily || state === 'result')) reset();   // abandon a bad throw (not in the daily)
+  if ((e.key === 'r' || e.key === 'R') && !daily) reset();
   if (e.key === 'h' || e.key === 'H') { showHints = !showHints; try { localStorage.setItem('treetoss.hints', showHints ? 'on' : 'off'); } catch { } }
   if ((e.key === 'm' || e.key === 'M') && state !== 'charging') goMenu();
 });
@@ -862,19 +911,29 @@ function shareable() {
   if (state !== 'result' || !result || result.entry?.editing) return false;
   return mode === 'target' ? roundOver() && round.total > 0 : result.mult > 0;
 }
+const shotEmoji = s => s >= 200 ? '🟩' : s >= 100 ? '🟨' : s > 0 ? '🟧' : '⬛';
+function dailyShareText(d) {
+  const total = d.shots.reduce((a, b) => a + b, 0), st = loadStreak();
+  return `🎄 Tree Tosser Daily #${dayNum(d.day)}: ${total} pts\n${d.shots.map(shotEmoji).join('')}${st.n > 1 && st.last === d.day ? `  🔥 ${st.n} day streak` : ''}\nSame trees, same wind for everyone today. Can you beat me?`;
+}
+async function shareScore(text) {
+  try { if (navigator.share) { await navigator.share({ title: 'Tree Tosser', text, url: SITE }); return ''; } }
+  catch (err) { if (err?.name === 'AbortError') return ''; }
+  try { await navigator.clipboard.writeText(`${text}\n${SITE}`); return '✔ Copied - paste it anywhere'; }
+  catch { window.open(`https://wa.me/?text=${encodeURIComponent(`${text}\n${SITE}`)}`, '_blank'); return ''; }
+}
 function shareText() {
+  if (daily) return dailyShareText(loadDaily());
   if (mode === 'target') return `🎄 I scored ${round.total} points in Tree Tosser (${round.shots.join(' + ')}). Can you beat it?`;
   const flips = result.flips ? ` with ${result.flips} flip${result.flips > 1 ? 's' : ''}` : '';
   return `🎄 I fired a Christmas tree ${result.dist.toFixed(1)} m${flips} and landed it upright: ${result.score.toFixed(1)} points in Tree Tosser. Can you beat it?`;
 }
 document.getElementById('shareBtn').addEventListener('click', async e => {
-  const btn = e.currentTarget, text = shareText();
+  const btn = e.currentTarget;
   btn.blur();
-  try {
-    if (navigator.share) { await navigator.share({ title: 'Tree Tosser', text, url: SITE }); return; }
-  } catch (err) { if (err?.name === 'AbortError') return; }
-  try { await navigator.clipboard.writeText(`${text} ${SITE}`); btn.textContent = '✔ Copied - paste it anywhere'; }
-  catch { window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${SITE}`)}`, '_blank'); }
+  const msg = await shareScore(shareText());
+  if (!msg) return;
+  btn.textContent = msg;
   setTimeout(() => { btn.textContent = '📤 Share my score'; }, 2500);
 });
 
@@ -882,7 +941,7 @@ document.getElementById('shareBtn').addEventListener('click', async e => {
 let nameBoxOpen = false;
 function syncButtons() {
   const show = (id, on, how = 'block') => { const el = document.getElementById(id), v = on ? how : 'none'; if (el.style.display !== v) el.style.display = v; };
-  show('newBtn', isTouch && (state === 'flight' || state === 'planted' || state === 'crashed'));
+  show('newBtn', isTouch && !daily && (state === 'flight' || state === 'planted' || state === 'crashed'));
   show('hintBtn', isTouch && mode === 'target' && (state === 'aim' || state === 'charging'));
   document.getElementById('hintBtn').textContent = showHints ? '💡 Hints on' : '💡 Hints off';
   const wantName = isTouch && state === 'result' && !!result?.entry?.editing;
@@ -965,16 +1024,22 @@ function drawMenu() {
   ctx.restore();
   textOut(tagline, W / 2, titleY + Math.min(130, W / 7.5) * 0.7, Math.min(22, W / 30), '#fff', 'center');
 
-  const cw = stacked ? Math.min(W - 60, 380) : Math.min(340, W * 0.32), ch = stacked ? 150 : 210, gap = 40;
+  const cw = stacked ? Math.min(W - 60, 380) : Math.min(320, W * 0.28), ch = stacked ? 132 : 210, gap = 30;
   const top = stacked ? titleY + 130 : H * 0.36;
   const cards = [
     { mode: 'target', icon: '🎯', name: 'TARGET', line: '5 rounds. Hit the mark.', bestTxt: bestRound ? `BEST TOTAL ${bestRound}` : 'No best yet' },
+    (() => {
+      const d = loadDaily(), st = loadStreak(), tot = d.shots.reduce((a, b) => a + b, 0);
+      const streak = st.n > 1 && (st.last === d.day) ? `  ·  🔥 ${st.n}` : '';
+      return { mode: 'daily', icon: '📅', name: `DAILY #${dayNum(d.day)}`, line: d.done ? `Today: ${tot} pts${streak}` : 'Same trees for everyone. One go.',
+        bestTxt: dailyMsg.t < 2.5 ? dailyMsg.text : d.done ? 'Tap to share · new one tomorrow' : d.shots.length ? `${d.shots.length} of ${TREES_PER_ROUND} thrown · ${tot} pts` : 'Not played yet' };
+    })(),
     { mode: 'distance', icon: '📏', name: 'DISTANCE', line: 'Go far. Flip for bonus points.', bestTxt: best ? `BEST ${best.score.toFixed(1)} pts` : 'No best yet' },
   ];
   menuCards = cards.map((c, i) => ({
     ...c, w: cw, h: ch,
-    x: stacked ? (W - cw) / 2 : W / 2 + (i === 0 ? -cw - gap / 2 : gap / 2),
-    y: stacked ? top + i * (ch + 24) : top,
+    x: stacked ? (W - cw) / 2 : W / 2 - cw / 2 + (i - 1) * (cw + gap),
+    y: stacked ? top + i * (ch + 16) : top,
   }));
   for (const c of menuCards) {
     const sel = c.mode === menuSel, k = sel ? 1.06 + Math.sin(t * 5) * 0.015 : 1;
@@ -996,7 +1061,7 @@ function drawMenu() {
   }
   const by = menuCards[menuCards.length - 1].y + ch + 42;
   const rows = Math.max(3, Math.min(BOARD_SIZE, Math.floor((H - by - 90) / 24)));
-  drawBoard(menuSel, W / 2, by + 40, Math.min(rows, stacked ? BOARD_SIZE : 5));
+  if (menuSel !== 'daily') drawBoard(menuSel, W / 2, by + 40, Math.min(rows, stacked ? BOARD_SIZE : 5));
   ctx.globalAlpha = 0.55 + 0.45 * Math.cos(t * Math.PI / 1.1);
   textOut(isTouch ? 'Tap a mode to play' : '← → choose  ·  SPACE to play', W / 2, by, 22, '#fff', 'center');
   ctx.globalAlpha = 1;
@@ -1013,7 +1078,7 @@ function drawHUD() {
   if (mode === 'target') {
     // game-style score: big total, round pips, target with its points multiplier
     textOut(`SCORE ${round.total}`, 20, 36, 34, '#ffd166');
-    textOut(`BEST ${bestRound}`, 20, 68, 16, '#fff');
+    textOut(daily ? `📅 DAILY #${dayNum(loadDaily().day)}  ·  NO DO-OVERS` : `BEST ${bestRound}`, 20, 68, 16, daily ? '#ffd166' : '#fff');
     for (let i = 0; i < TREES_PER_ROUND; i++) {
       const cx = 40 + i * 46, cy = 104, done = i < round.shots.length, now = i === round.shots.length && state !== 'result';
       const r = now ? 19 + Math.sin(performance.now() / 180) * 2 : 18;
@@ -1155,9 +1220,10 @@ function drawHUD() {
       y += 44;
       popText(roundOver() ? `FINAL SCORE ${round.total}` : `SCORE ${round.total}`, y, roundOver() ? 40 : 28, roundOver() ? '#ffd166' : '#fff', 0.9);
       if (result.newBestRound) { y += 44; popText('NEW BEST TOTAL!', y, 30 + Math.sin(t * 8) * 2, '#ffd166', 1.1); }
+      if (daily && roundOver()) { y += 44; popText(`${round.shots.map(shotEmoji).join(' ')}${result.streak > 1 ? `   🔥 ${result.streak} DAY STREAK` : ''}`, y, 26, '#fff', 1.1); }
       y += 44;
       y = drawEntry(y + 44, t);
-      if (t > 1 && !result.entry?.editing) promptPulse(`${PRESS} ▶ ${roundOver() ? 'play again' : 'next round'}`, y, t - 1);
+      if (t > 1 && !result.entry?.editing) promptPulse(`${PRESS} ▶ ${roundOver() ? (daily ? 'menu · new daily tomorrow' : 'play again') : 'next round'}`, y, t - 1);
     } else {
       popText(`${result.dist.toFixed(1)} m`, y, big, '#fff', 0.3);
       y += big * 0.75;
@@ -1171,7 +1237,7 @@ function drawHUD() {
   }
 
   ctx.fillStyle = '#5c6f82'; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
-  if (!isTouch) ctx.fillText('↑ ↓ aim  ·  hold SPACE, release to fire  ·  ← → spin the tree (tip first flies furthest)  ·  Esc = new tree  ·  H hints  ·  M menu', W / 2, H - 22);
+  if (!isTouch) ctx.fillText(`↑ ↓ aim  ·  hold SPACE, release to fire  ·  ← → spin the tree (tip first flies furthest)  ·  ${daily ? 'daily: no do-overs' : 'Esc = new tree'}  ·  H hints  ·  M menu`, W / 2, H - 22);
   else drawTouchControls();
 }
 
