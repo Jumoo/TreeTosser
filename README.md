@@ -35,4 +35,6 @@ Then go to http://localhost:8123.
 
 ## Licence
 
-[MIT](LICENSE)
+[GNU AGPL v3](LICENSE). You can use, change and share it, but if you share or host a changed version, you have to release your source under the same licence.
+
+Copyright (c) 2026 Jumoo
