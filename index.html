@@ -26,7 +26,8 @@
 <meta name="twitter:image:alt" content="Tree Tosser: a cartoon Christmas tree flying from a red netting machine towards a target on a snowy hill">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #8fd0f5; font-family: "Trebuchet MS", system-ui, sans-serif; }
-  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  canvas { position: fixed; left: 0; top: 0; display: block; touch-action: none; }   /* sized in px by resize(): 100vh is wrong on phones with an address bar */
+  html, body { height: 100%; overflow: hidden; }
   body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; touch-action: none; }
   /* touch devices */
   .touch #modeBtn { right: auto; left: 12px; bottom: 12px; }
@@ -45,6 +46,7 @@
   #rotate .ph { font-size: 72px; animation: turn 1.6s ease-in-out infinite; }
   @keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
   @media (orientation: portrait) { .touch #rotate { display: flex; } }
+  @media (max-height: 320px) { html body .chunky { font-size: 12px !important; padding: 3px 9px !important; border-width: 2px !important; box-shadow: 0 2px 0 #1d3557 !important; } }
   .touch .chunky { font-size: 14px; padding: 5px 12px; border-width: 3px; border-radius: 12px; box-shadow: 0 3px 0 #1d3557; }
   .touch #tuneBtn { bottom: 10px; right: 10px; }
   .touch #shareBtn { font-size: 16px; bottom: 10px; }
@@ -209,11 +211,16 @@ let VIEW_W = 0;     // real screen width (W is swapped for the virtual width whi
 const isTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
 if (isTouch) document.body.classList.add('touch');
 function resize() {
-  DPR = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight; VIEW_W = W;
-  U = Math.max(0.45, Math.min(1, H / 760, W / 1100));
-  cvs.width = W * DPR; cvs.height = H * DPR; groundY = H - Math.round(90 * U);
+  // the real visible area (excludes the phone browser's address bar)
+  const vv = window.visualViewport;
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = Math.round(vv ? vv.width : innerWidth); H = Math.round(vv ? vv.height : innerHeight); VIEW_W = W;
+  U = Math.max(0.3, Math.min(1, H / 760, W / 1100));
+  cvs.width = W * DPR; cvs.height = H * DPR; cvs.style.width = W + 'px'; cvs.style.height = H + 'px';
+  groundY = H - Math.round(90 * U);
 }
-addEventListener('resize', resize); resize();
+addEventListener('resize', resize); window.visualViewport?.addEventListener('resize', resize);
+document.addEventListener('fullscreenchange', () => setTimeout(resize, 50)); resize();
 
 // ---------------------------------------------------------------------------
 // State
@@ -807,6 +814,7 @@ let fireBtn = { x: -999, y: -999, r: 0 };   // in HUD (virtual) coordinates, set
 const sideOf = x => (x < W / 2 ? -1 : 1);
 cvs.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse' || settingsOpen) return;
+  if (state === 'menu') goFullscreen();   // first tap anywhere on the title screen goes full screen
   const vx = e.clientX / U, vy = e.clientY / U;
   if (state === 'aim' || state === 'charging') {
     if (state === 'aim' && Math.hypot(vx - fireBtn.x, vy - fireBtn.y) < fireBtn.r * 1.25) {
