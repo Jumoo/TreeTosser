@@ -1182,6 +1182,7 @@ function drawBackground(dt) {
     ctx.beginPath(); ctx.moveTo(sx - h * 0.1, sy - h * 0.66); ctx.lineTo(sx, sy - h); ctx.lineTo(sx + h * 0.1, sy - h * 0.66); ctx.fill();
   }
 
+  if (mode === 'target' && state !== 'menu') drawTargetBoard();
   // ground
   const groundSY = sx => groundY - groundH(camX + (sx - W * 0.35) / scale) * scale;
   const surface = () => { for (let sx = -4; sx <= W + 8; sx += 4) ctx.lineTo(sx, groundSY(sx)); };
@@ -1231,33 +1232,25 @@ function drawTarget() {
   along(target - R, target + R, 'rgba(255,209,102,0.5)', 14);
   along(target - R * 0.5, target + R * 0.5, 'rgba(255,209,102,0.9)', 14);
   along(target - R * 0.12, target + R * 0.12, '#e63946', 14);
+  if (toScreenX(target) >= W + 60) textOut(`${target}m ▶`, W - 16, groundY - 40, 18, '#ffd166', 'right');   // off-screen pointer
+}
+// The target board on its pole. Drawn before the snow, so the ground hides the foot of the pole.
+function drawTargetBoard() {
   const sx = toScreenX(target), gy = groundY - groundH(target) * scale;
-  if (sx > -80 && sx < W + 80) {
-    const by = gy - 110;
-    if (NIGHT) {
-      const lg = ctx.createRadialGradient(sx, by, 20, sx, by, 120);
-      lg.addColorStop(0, 'rgba(255,220,140,0.5)'); lg.addColorStop(1, 'rgba(255,220,140,0)');
-      ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(sx, by, 120, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.fillStyle = '#8d5524'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 3;
-    ctx.fillRect(sx - 5, by, 10, gy - by + 2); ctx.strokeRect(sx - 5, by, 10, gy - by + 2);   // foot hidden in the mound below
-    // snow heaped round the foot of the pole, so it looks pushed into the snow
-    const sl = Math.atan(groundSlope(target));
-    ctx.save(); ctx.translate(sx, gy); ctx.rotate(-sl);
-    ctx.beginPath(); ctx.ellipse(0, 8, 20, 15, 0, Math.PI, 0); ctx.closePath();
-    ctx.fillStyle = TH.heap; ctx.fill();
-    ctx.beginPath(); ctx.ellipse(0, 8, 20, 15, 0, Math.PI + 0.12, -0.12);   // outline stops at the stripe's lower edge
-    ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2.5; ctx.stroke();
-    ctx.restore();
-    for (const [r, c] of [[34, '#fff'], [26, '#e63946'], [18, '#fff'], [9, '#e63946']]) {
-      ctx.beginPath(); ctx.arc(sx, by, r, 0, Math.PI * 2); ctx.fillStyle = c; ctx.fill();
-    }
-    ctx.beginPath(); ctx.arc(sx, by, 34, 0, Math.PI * 2); ctx.strokeStyle = OUTLINE; ctx.lineWidth = 4; ctx.stroke();
-    textOut(target + 'm', sx, by - 52, 22, '#ffd166', 'center');
-  } else if (sx >= W + 60) {
-    // off-screen pointer
-    textOut(`${target}m ▶`, W - 16, groundY - 40, 18, '#ffd166', 'right');
+  if (sx < -80 || sx > W + 80) return;
+  const by = gy - 110;
+  if (NIGHT) {
+    const lg = ctx.createRadialGradient(sx, by, 20, sx, by, 120);
+    lg.addColorStop(0, 'rgba(255,220,140,0.5)'); lg.addColorStop(1, 'rgba(255,220,140,0)');
+    ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(sx, by, 120, 0, Math.PI * 2); ctx.fill();
   }
+  ctx.fillStyle = '#8d5524'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 3;
+  ctx.fillRect(sx - 5, by, 10, gy - by + 40); ctx.strokeRect(sx - 5, by, 10, gy - by + 40);
+  for (const [r, c] of [[34, '#fff'], [26, '#e63946'], [18, '#fff'], [9, '#e63946']]) {
+    ctx.beginPath(); ctx.arc(sx, by, r, 0, Math.PI * 2); ctx.fillStyle = c; ctx.fill();
+  }
+  ctx.beginPath(); ctx.arc(sx, by, 34, 0, Math.PI * 2); ctx.strokeStyle = OUTLINE; ctx.lineWidth = 4; ctx.stroke();
+  textOut(target + 'm', sx, by - 52, 22, '#ffd166', 'center');
 }
 
 function drawSnow(dt) {
@@ -1721,6 +1714,12 @@ function render(dt) {
     ctx.beginPath(); ctx.moveTo(tree.plantX - 4, 100);
     for (let x = tree.plantX - 4; x <= tree.plantX + 4; x += 0.1) ctx.lineTo(x, groundH(x));
     ctx.lineTo(tree.plantX + 4, 100); ctx.closePath(); ctx.clip();
+  }
+  if (NIGHT) {   // soft moonlit halo so the tree stands out against the dark sky
+    const hr = (P.tip - P.base) * 0.95, cy = (P.tip + P.base) / 2, hx = tree.x + Math.sin(tree.th) * cy, hy = tree.y + Math.cos(tree.th) * cy;
+    const hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, hr);
+    hg.addColorStop(0, 'rgba(255,245,215,0.45)'); hg.addColorStop(0.6, 'rgba(255,245,215,0.18)'); hg.addColorStop(1, 'rgba(255,245,215,0)');
+    ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(hx, hy, hr, 0, Math.PI * 2); ctx.fill();
   }
   ctx.translate(tree.x, tree.y); ctx.rotate(-tree.th);
   const mood = state === 'aim' || state === 'charging' ? 'aim'
