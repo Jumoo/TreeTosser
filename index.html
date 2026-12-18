@@ -944,6 +944,7 @@ function shape(fill, build, stroke = true) {
   ctx.fillStyle = fill; ctx.fill();
   if (stroke) { ctx.lineWidth = LW; ctx.strokeStyle = OUTLINE; ctx.stroke(); }
 }
+let TINY = false;   // the thing is drawn so small that fine outlines would swamp it
 function circle(x, y, r, fill, stroke = true) { shape(fill, () => ctx.arc(x, y, r, 0, Math.PI * 2), stroke); }
 
 function drawTree(mood) {
@@ -964,7 +965,7 @@ function drawTree(mood) {
     [[-0.85, -0.85], [-0.3, -0.62], [0.3, -0.7], [0.82, -0.88], [-0.6, -0.15], [0, 0.0], [0.62, -0.2], [-0.35, 0.55], [0.38, 0.5], [0, 1.05]]
       .forEach(([x, y], i) => baubles.push([x, y, BULB[i % BULB.length]]));
   }
-  baubles.forEach(([x, y, c], i) => { glow(x, y, 0.45, c, i); circle(x, y, 0.09, c); });
+  baubles.forEach(([x, y, c], i) => { glow(x, y, 0.45, c, i); circle(x, y, TINY ? 0.12 : 0.09, c, !TINY); });
   // star
   glow(0, 1.72, 0.9, '#ffd43b', 3);
   shape('#ffd43b', () => {
@@ -973,6 +974,7 @@ function drawTree(mood) {
       ctx.lineTo(Math.cos(a) * r, 1.72 + Math.sin(a) * r);
     }
   });
+  if (TINY) return;   // too small for a face to read
   // face on the middle tier
   const ex = 0.2, ey = 0.12;
   if (mood === 'crash') {
@@ -1697,7 +1699,7 @@ function render(dt) {
 
   // world space: y up, metres
   ctx.setTransform(DPR * scale, 0, 0, -DPR * scale, DPR * (W * 0.35 - camX * scale), DPR * groundY);
-  LW = Math.max(0.07, 2.5 / scale);
+  LW = Math.max(0.05, (U < 0.75 ? 1.7 : 2.5) / scale);   // thinner outlines on phones
   drawTrail(lastTrail, 'rgba(29,53,87,0.18)', true);
   drawTrail(trail, 'rgba(29,53,87,0.45)');
   if (state === 'aim' || state === 'charging') {
@@ -1715,17 +1717,21 @@ function render(dt) {
     for (let x = tree.plantX - 4; x <= tree.plantX + 4; x += 0.1) ctx.lineTo(x, groundH(x));
     ctx.lineTo(tree.plantX + 4, 100); ctx.closePath(); ctx.clip();
   }
+  const boost = Math.min(2.5, Math.max(1, 14 / scale));   // draw it bigger when the camera zooms far out (looks only)
   if (NIGHT) {   // soft moonlit halo so the tree stands out against the dark sky
-    const hr = (P.tip - P.base) * 0.95, cy = (P.tip + P.base) / 2, hx = tree.x + Math.sin(tree.th) * cy, hy = tree.y + Math.cos(tree.th) * cy;
+    const hr = (P.tip - P.base) * 0.95 * boost, cy = (P.tip + P.base) / 2 * boost, hx = tree.x + Math.sin(tree.th) * cy, hy = tree.y + Math.cos(tree.th) * cy;
     const hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, hr);
     hg.addColorStop(0, 'rgba(255,245,215,0.45)'); hg.addColorStop(0.6, 'rgba(255,245,215,0.18)'); hg.addColorStop(1, 'rgba(255,245,215,0)');
     ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(hx, hy, hr, 0, Math.PI * 2); ctx.fill();
   }
   ctx.translate(tree.x, tree.y); ctx.rotate(-tree.th);
+  ctx.scale(boost, boost);
+  const lw0 = LW; LW /= boost; TINY = scale * boost < 16;   // keep outlines the same on-screen width
   const mood = state === 'aim' || state === 'charging' ? 'aim'
     : state === 'crashed' || (result && (result.type === 'crash' || result.type === 'upside')) ? 'crash'
     : state === 'planted' || state === 'result' ? 'happy' : 'fly';
   drawThing(mood);
+  LW = lw0; TINY = false;
   ctx.restore();
   if (stuck) {
     // snow heaped around the planted trunk
