@@ -292,6 +292,8 @@ const keys = {};
 // Target mode: a round of TREES_PER_ROUND throws at random distances, scored on how close they land
 const TREES_PER_ROUND = 5, TARGET_MIN = 40, TARGET_MAX = 250;
 const LANDING_MULT = { perfect: 2, stand: 1, upside: 0.25, crash: 0.25 };
+const BULL_BONUS = 50;   // planted upright inside the red bullseye stripe
+let bullFall = -1;      // seconds since a bullseye knocked the target over (-1 = standing)
 let mode = 'target';
 try { mode = localStorage.getItem('treetoss.mode') || 'target'; } catch { }
 let resultT = 0;   // seconds since the result came up
@@ -398,7 +400,7 @@ function reset() {
     rnd = mulberry32(hashStr(`tree-tosser|${loadDaily().day}|${round.shots.length}`));   // same shot for everyone
     newTarget();
   } else if (mode === 'target') { if (roundOver()) round = { shots: [], total: 0 }; newTarget(); }
-  state = 'aim'; power = 0; result = null; settleT = 0; bannerT = 0; newWind(); loadTree();
+  state = 'aim'; power = 0; result = null; settleT = 0; bannerT = 0; bullFall = -1; newWind(); loadTree();
 }
 reset();
 
@@ -487,6 +489,7 @@ function trunkBaseX() { return tree.x + P.base * Math.sin(tree.th); }
 // ---------------------------------------------------------------------------
 function update(dt) {
   const g = CFG.gravity;
+  if (bullFall >= 0) bullFall += dt;
   wind.t += dt; bannerT += dt; resultT += dt; stunt.t += dt;
   wind.now = wind.base + CFG.windGust * gustNoise(wind.t);
   dailyMsg.t += dt;
@@ -667,7 +670,10 @@ function finishScore() {
     // stunt bonus counts only if the tree lands the right way up
     result.flips = result.type === 'perfect' || result.type === 'stand' ? (tree.flips || 0) : 0;
     result.flipPts = flipPoints(result.flips);
-    result.score = Math.round(result.closePts * result.mult * result.diff) + result.flipPts;
+    result.bull = (result.type === 'perfect' || result.type === 'stand') && Math.abs(miss) <= CFG.targetRadius * 0.12;
+    result.bullPts = result.bull ? BULL_BONUS : 0;
+    if (result.bull) { bullFall = 0; sfx.topple(); }
+    result.score = Math.round(result.closePts * result.mult * result.diff) + result.flipPts + result.bullPts;
     round.shots.push(result.score); round.total += result.score;
     if (daily) {
       const d = loadDaily(); d.shots = round.shots.slice(); d.done = roundOver(); saveDaily(d);
@@ -785,6 +791,12 @@ const sfx = (() => {
       [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i === 5 ? 0.7 : 0.18, { type: 'square', vol: 0.08, at: 0.9 + i * 0.12 }));
     },
     click() { tone(660, 0.06, { type: 'square', vol: 0.06 }); },
+    topple() {   // bullseye: creak, the target crashes down, a little fanfare
+      tone(180, 0.5, { type: 'sawtooth', vol: 0.05, slide: -0.3, at: 0.05 });
+      noise(0.35, { vol: 0.8, freq: 600, sweep: 0.3, at: 0.62 });
+      tone(70, 0.3, { vol: 0.6, slide: 0.5, at: 0.62 });
+      [659, 784, 988, 1319].forEach((f, i) => tone(f, 0.22, { type: 'square', vol: 0.07, at: 0.85 + i * 0.09 }));
+    },
     frame() {   // called every frame: flight whoosh and charge hum
       if (!ac || !whoosh) return;
       const now = t0(), flying = state === 'flight';
@@ -1215,7 +1227,7 @@ function drawBackground(dt) {
     ctx.beginPath(); ctx.moveTo(sx - h * 0.1, sy - h * 0.66); ctx.lineTo(sx, sy - h); ctx.lineTo(sx + h * 0.1, sy - h * 0.66); ctx.fill();
   }
 
-  if (mode === 'target' && state !== 'menu') drawTargetBoard();
+  if (mode === 'target' && state !== 'menu') drawTargetBoard(false);
   // ground
   const groundSY = sx => groundY - groundH(camX + (sx - W * 0.35) / scale) * scale;
   const surface = () => { for (let sx = -4; sx <= W + 8; sx += 4) ctx.lineTo(sx, groundSY(sx)); };
@@ -1256,6 +1268,7 @@ function drawBackground(dt) {
 
 function drawTarget() {
   const R = CFG.targetRadius;
+
   const along = (x0, x1, col, w) => {
     ctx.beginPath();
     for (let x = x0; x <= x1; x += 0.25) ctx.lineTo(toScreenX(x), groundY - groundH(x) * scale);
@@ -1265,12 +1278,26 @@ function drawTarget() {
   along(target - R, target + R, 'rgba(255,209,102,0.5)', 14);
   along(target - R * 0.5, target + R * 0.5, 'rgba(255,209,102,0.9)', 14);
   along(target - R * 0.12, target + R * 0.12, '#e63946', 14);
+  if (bullFall >= 0) drawTargetBoard(true);   // knocked over: drawn in front, lying on the snow
   if (toScreenX(target) >= W + 60) textOut(`${target}m ▶`, W - 16, groundY - 40, 18, '#ffd166', 'right');   // off-screen pointer
 }
 // The target board on its pole. Drawn before the snow, so the ground hides the foot of the pole.
-function drawTargetBoard() {
+// After a bullseye it snaps at the snow line and topples over, away from the cannon.
+function drawTargetBoard(fallen = false) {
+  if (bullFall >= 0 !== fallen) return;
   const sx = toScreenX(target), gy = groundY - groundH(target) * scale;
-  if (sx < -80 || sx > W + 80) return;
+  if (sx < -200 || sx > W + 200) return;
+  ctx.save(); ctx.translate(sx, gy);
+  if (fallen) {
+    const t = Math.max(0, bullFall - 0.15), k = Math.min(1, (t / 0.5) ** 2);   // wobble, then a gravity-ish fall
+    const rest = Math.PI / 2 - Math.atan(groundSlope(target)) - 0.28;     // board resting on the snow
+    const wob = t === 0 ? Math.sin(bullFall * 60) * 0.04 : 0;
+    const bounce = k === 1 ? -0.14 * Math.sin((t - 0.5) * 14) * Math.exp(-(t - 0.5) * 6) : 0;
+    ctx.rotate(rest * k + wob + bounce);
+  }
+  const sx0 = sx, gy0 = gy;
+  {
+  const sx = 0, gy = 0;
   const by = gy - 110;
   if (NIGHT) {
     const lg = ctx.createRadialGradient(sx, by, 20, sx, by, 120);
@@ -1278,12 +1305,21 @@ function drawTargetBoard() {
     ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(sx, by, 120, 0, Math.PI * 2); ctx.fill();
   }
   ctx.fillStyle = '#8d5524'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 3;
-  ctx.fillRect(sx - 5, by, 10, gy - by + 40); ctx.strokeRect(sx - 5, by, 10, gy - by + 40);
+  const foot = fallen ? 0 : 40;   // standing: the foot goes down behind the snow
+  ctx.fillRect(sx - 5, by, 10, gy - by + foot); ctx.strokeRect(sx - 5, by, 10, gy - by + foot);
   for (const [r, c] of [[34, '#fff'], [26, '#e63946'], [18, '#fff'], [9, '#e63946']]) {
     ctx.beginPath(); ctx.arc(sx, by, r, 0, Math.PI * 2); ctx.fillStyle = c; ctx.fill();
   }
   ctx.beginPath(); ctx.arc(sx, by, 34, 0, Math.PI * 2); ctx.strokeStyle = OUTLINE; ctx.lineWidth = 4; ctx.stroke();
-  textOut(target + 'm', sx, by - 52, 22, '#ffd166', 'center');
+  if (!fallen) textOut(target + 'm', sx, by - 52, 22, '#ffd166', 'center');
+  }
+  ctx.restore();
+  if (fallen && bullFall > 0.6 && bullFall < 1.4) {   // puff of snow where it lands
+    const a = 1 - (bullFall - 0.6) / 0.8, rr = 20 + (bullFall - 0.6) * 60;
+    const lx = sx0 + Math.cos(-Math.atan(groundSlope(target))) * 100, ly = gy0 - Math.sin(Math.atan(groundSlope(target))) * 100;
+    ctx.fillStyle = `rgba(255,255,255,${0.7 * a})`;
+    for (const [dx, dy, r] of [[-30, -6, 0.5], [0, -14, 0.7], [30, -6, 0.5]]) { ctx.beginPath(); ctx.arc(lx + dx * (rr / 40), ly + dy, rr * r, 0, Math.PI * 2); ctx.fill(); }
+  }
 }
 
 function drawSnow(dt) {
@@ -1699,14 +1735,14 @@ function drawHUD() {
     };
     const title = { perfect: 'PERFECT PLANT!', stand: 'IT STANDS!', crash: 'TIMBER!', upside: 'WRONG END!' }[result.type];
     const col = { perfect: '#ffd166', stand: '#52b788', crash: '#e63946', upside: '#f783ac' }[result.type];
-    popText(title, cy, Math.min(64, W / 9), col, 0);
+    popText(result.bull ? 'BULLSEYE!' : title, cy, Math.min(64, W / 9), result.bull ? '#e63946' : col, 0);
     let y = cy + big * 1.15;
     if (mode === 'target') {
       const shown = Math.round(result.score * Math.min(1, Math.max(0, (t - 0.3) / 0.6)));   // count up
       popText(`+${shown}`, y, big, result.score > 0 ? '#ffd166' : '#fff', 0.3);
       const m = result.miss, missTxt = Math.abs(m) < 0.5 ? 'BULLSEYE' : `${Math.abs(m).toFixed(1)} m ${m < 0 ? 'short' : 'long'}`;
       y += big * 0.75;
-      popText(`${missTxt}  ·  ${result.closePts} close × ${result.mult} landing × ${result.diff} distance${result.flipPts ? `  +  ${result.flipPts} stunt` : ''}`, y, 18, '#fff', 0.5);
+      popText(`${missTxt}  ·  ${result.closePts} close × ${result.mult} landing × ${result.diff} distance${result.flipPts ? `  +  ${result.flipPts} stunt` : ''}${result.bullPts ? `  +  ${result.bullPts} bullseye` : ''}`, y, 18, '#fff', 0.5);
       y += 44;
       popText(roundOver() ? `FINAL SCORE ${round.total}` : `SCORE ${round.total}`, y, roundOver() ? 40 : 28, roundOver() ? '#ffd166' : '#fff', 0.9);
       if (result.newBestRound) { y += 44; popText('NEW BEST TOTAL!', y, 30 + Math.sin(t * 8) * 2, '#ffd166', 1.1); }
