@@ -497,6 +497,7 @@ function trunkBaseX() { return tree.x + P.base * Math.sin(tree.th); }
 function update(dt) {
   const g = CFG.gravity;
   if (bullFall >= 0) bullFall += dt;
+  if (state !== 'flight' && tree?.burning) tree.burning = false;   // the motor cuts out once it lands
   wind.t += dt; bannerT += dt; resultT += dt; stunt.t += dt;
   wind.now = wind.base + CFG.windGust * gustNoise(wind.t);
   // what the windsock shows: eases after the real wind, and the number only changes when it has moved a bit
