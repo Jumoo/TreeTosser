@@ -1206,13 +1206,13 @@ function drawTarget() {
       ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(sx, by, 120, 0, Math.PI * 2); ctx.fill();
     }
     ctx.fillStyle = '#8d5524'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 3;
-    ctx.fillRect(sx - 5, by, 10, gy - by + 6); ctx.strokeRect(sx - 5, by, 10, gy - by + 6);
+    ctx.fillRect(sx - 5, by, 10, gy - by - 2); ctx.strokeRect(sx - 5, by, 10, gy - by - 2);   // foot hidden in the mound below
     // snow heaped round the foot of the pole, so it looks pushed into the snow
     const sl = Math.atan(groundSlope(target));
     ctx.save(); ctx.translate(sx, gy); ctx.rotate(-sl);
-    ctx.beginPath(); ctx.ellipse(0, 1, 17, 8, 0, Math.PI, 0); ctx.closePath();
+    ctx.beginPath(); ctx.ellipse(0, 2, 17, 9, 0, Math.PI, 0); ctx.closePath();
     ctx.fillStyle = TH.heap; ctx.fill();
-    ctx.beginPath(); ctx.ellipse(0, 1, 17, 8, 0, Math.PI, 0);
+    ctx.beginPath(); ctx.ellipse(0, 2, 17, 9, 0, Math.PI, 0);
     ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2.5; ctx.stroke();
     ctx.restore();
     for (const [r, c] of [[34, '#fff'], [26, '#e63946'], [18, '#fff'], [9, '#e63946']]) {
