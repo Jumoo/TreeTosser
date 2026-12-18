@@ -264,7 +264,7 @@ let aimDeg = 40, power = 0, chargeT = 0;
 let tree, camX = 0, scale = BASE_SCALE, prevCamPx = 0;
 let trail = [], lastTrail = [], particles = [], result = null, settleT = 0;
 let phases = [0, 0, 0];
-const wind = { base: 0, now: 0, t: 0, phases: [0, 0, 0] };
+const wind = { base: 0, now: 0, t: 0, phases: [0, 0, 0], shown: 0, label: 0, labelT: 0 };
 // Daily challenge: everyone gets the same targets, wind and hills, worked out from the date
 let daily = false, rnd = Math.random;
 let terr = [0, 0, 0];                      // hill phase offsets (0 = the usual hills)
@@ -492,6 +492,9 @@ function update(dt) {
   if (bullFall >= 0) bullFall += dt;
   wind.t += dt; bannerT += dt; resultT += dt; stunt.t += dt;
   wind.now = wind.base + CFG.windGust * gustNoise(wind.t);
+  // what the windsock shows: eases after the real wind, and the number only changes when it has moved a bit
+  wind.shown += (wind.now - wind.shown) * Math.min(1, dt * 1.2);
+  if ((wind.labelT += dt) > 0.8 && Math.abs(wind.shown - wind.label) >= 0.3) { wind.labelT = 0; wind.label = wind.shown; }
   dailyMsg.t += dt;
   if (state === 'menu') { menuT += dt; loadTree(); }
   else if (state === 'aim' || state === 'charging') {
@@ -1638,9 +1641,10 @@ function drawHUD() {
 
   // wind indicator: a little windsock (blows the way the wind goes, droops when it's calm) with the speed beside it
   {
-    const cx = W / 2, w = wind.now, aw = Math.abs(w), dir = Math.sign(w) || 1;
+    const cx = W / 2, w = wind.label, aw = Math.abs(w), dir = Math.sign(w) || 1;
     const col = aw < 0.75 ? '#fff' : w > 0 ? '#95d5b2' : '#ff8fa3';
-    const px = cx - 34, top = 16, k = Math.min(1, aw / 8);
+    const sw = wind.shown, sk = Math.min(1, Math.abs(sw) / 8), sdir = Math.sign(sw) || 1;
+    const px = cx - 34, top = 16, k = sk;
     // pole
     ctx.lineCap = 'round';
     ctx.strokeStyle = OUTLINE; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(px, top - 4); ctx.lineTo(px, top + 70); ctx.stroke();
@@ -1650,8 +1654,8 @@ function drawHUD() {
     let x = px, y = top + 6, a = droop;
     for (let i = 0; i < segs; i++) {
       const r0 = 11 - i * 1.3, r1 = 11 - (i + 1) * 1.3;
-      a += Math.sin(wind.t * (6 + aw) - i * 0.9) * (0.04 + 0.1 * k) + (1 - k) * 0.06;
-      const ux = Math.cos(a) * dir, uy = Math.sin(a), nx = -uy * dir, ny = Math.cos(a);
+      a += Math.sin(wind.t * (5 + Math.abs(sw) * 0.6) - i * 0.9) * (0.04 + 0.1 * k) + (1 - k) * 0.06;
+      const ux = Math.cos(a) * sdir, uy = Math.sin(a), nx = -uy * sdir, ny = Math.cos(a);
       const x2 = x + ux * segL, y2 = y + uy * segL;
       ctx.beginPath();
       ctx.moveTo(x + nx * r0, y + ny * r0 * (dir > 0 ? 1 : 1)); ctx.lineTo(x2 + nx * r1, y2 + ny * r1);
