@@ -751,6 +751,10 @@ const sfx = (() => {
       init(); if (master) master.gain.setTargetAtTime(on ? 0.6 : 0, t0(), 0.02);
       if (on) tone(880, 0.12, { vol: 0.2 });
     },
+    sky(night) {   // little chime: falling for night, rising for day
+      init();
+      (night ? [1320, 990, 660] : [660, 990, 1320]).forEach((f, i) => setTimeout(() => tone(f, 0.18, { vol: 0.18 }), i * 70));
+    },
     fire(p) {   // big pneumatic thwump
       tone(140 - p * 50, 0.35, { type: 'sine', vol: 0.8, slide: 0.35 });
       noise(0.3, { vol: 0.5 + p * 0.3, freq: 1800, sweep: 0.15 });
@@ -836,12 +840,14 @@ addEventListener('keydown', e => {
 });
 const cardAt = (x, y) => (x /= U, y /= U, menuCards.find(c => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h));
 cvs.addEventListener('mousemove', e => {
+  if (onSun(e.clientX, e.clientY)) { cvs.style.cursor = 'pointer'; return; }
   if (state !== 'menu') { cvs.style.cursor = ''; return; }
   const c = cardAt(e.clientX, e.clientY);
   if (c) menuSel = c.mode;
   cvs.style.cursor = c ? 'pointer' : '';
 });
 cvs.addEventListener('click', e => {
+  if (onSun(e.clientX, e.clientY)) { if (performance.now() - sunTapT > 600) toggleSky(); return; }   // (a touch already flipped it)
   if (state !== 'menu' || settingsOpen) return;
   const c = cardAt(e.clientX, e.clientY);
   if (c) { cvs.style.cursor = ''; goFullscreen(); setMode(c.mode); }
@@ -863,6 +869,7 @@ let fireBtn = { x: -999, y: -999, r: 0 };   // in HUD (virtual) coordinates, set
 const sideOf = x => (x < W / 2 ? -1 : 1);
 cvs.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse' || settingsOpen) return;
+  if (state !== 'charging' && touch.pts.size === 0 && onSun(e.clientX, e.clientY)) { sunTapT = performance.now(); toggleSky(); return; }
   if (state === 'menu') goFullscreen();   // first tap anywhere on the title screen goes full screen
   const vx = e.clientX / U, vy = e.clientY / U;
   touch.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1424,6 +1431,14 @@ document.querySelectorAll('#skyRow button').forEach(b => b.addEventListener('cli
   skySetting = b.dataset.sky; try { localStorage.setItem('treetoss.sky', skySetting); } catch { } syncSky();
 }));
 syncSky();
+// tap / click the sun or moon to flip between day and night
+let sunTapT = -1e9;
+const onSun = (x, y) => !settingsOpen && Math.hypot(x - W * 0.8, y - H * 0.18) < 62;
+function toggleSky() {
+  skySetting = isNight() ? 'day' : 'night';
+  try { localStorage.setItem('treetoss.sky', skySetting); } catch { }
+  syncSky(); sfx.sky(skySetting === 'night');
+}
 document.getElementById('thingBtn').addEventListener('click', e => { cycleThing(1); sfx.click(); e.currentTarget.blur(); });
 document.getElementById('tiltBtn').addEventListener('click', async e => { const b = e.currentTarget; await toggleTilt(); b.blur(); });
 document.getElementById('soundBtn').addEventListener('click', e => { sfx.toggle(); e.currentTarget.blur(); });
