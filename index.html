@@ -41,10 +41,32 @@
   #nameBox { position: fixed; left: 50%; bottom: 14%; transform: translateX(-50%); display: none; gap: 10px; align-items: center; }
   #nameBox input { font: bold 26px "Trebuchet MS", sans-serif; width: 11ch; padding: 8px 12px; border: 4px solid #ffd166; border-radius: 14px;
     background: #1d3557; color: #fff; text-transform: uppercase; text-align: center; -webkit-user-select: text; user-select: text; }
-  #rotate { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-    background: #4ea8de; color: #fff; font: bold 26px "Trebuchet MS", sans-serif; text-align: center; z-index: 10; }
-  #rotate .ph { font-size: 72px; animation: turn 1.6s ease-in-out infinite; }
+  /* portrait on a phone: a title screen in the game's style asking you to turn sideways */
+  #rotate { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: flex-start;
+    padding-top: 14vh; gap: 2vh; overflow: hidden; z-index: 10; text-align: center; color: #fff; font: bold 22px "Trebuchet MS", sans-serif;
+    background: linear-gradient(#4ea8de, #bde0fe 70%); }
+  .night #rotate { background: linear-gradient(#0b1733, #2b4a7c 70%); }
+  .night #rotate .r1 { fill: #33547f; }
+  .night #rotate .r2 { fill: #dce7f4; }
+  #rotate .title { font-size: min(21vw, 110px); line-height: 0.95; color: #ffd166; letter-spacing: 1px;
+    -webkit-text-stroke: 0.14em #1d3557; paint-order: stroke fill; text-shadow: 0 0.06em 0 #1d3557;
+    transform: rotate(-4deg); animation: bob 2.4s ease-in-out infinite; position: relative; z-index: 2; }
+  #rotate .tag { font-size: 18px; -webkit-text-stroke: 5px #1d3557; paint-order: stroke fill; padding: 0 20px; position: relative; z-index: 2; }
+  #rotate .card { margin-top: 3vh; background: #fff; color: #1d3557; border: 5px solid #1d3557; border-radius: 26px; box-shadow: 0 7px 0 #1d3557;
+    padding: 18px 26px 20px; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 20px; position: relative; z-index: 2; }
+  #rotate .ph { font-size: 60px; animation: turn 1.8s ease-in-out infinite; }
+  #rotate .fly { position: absolute; font-size: 54px; left: -20%; top: 30vh; animation: fly 3.2s cubic-bezier(.3,.1,.6,1) infinite; z-index: 1; }
+  #rotate svg { position: absolute; left: 0; bottom: 0; width: 100%; height: 34vh; }
+  #rotate .snow { position: absolute; inset: -100% 0 0; pointer-events: none; z-index: 3;
+    background-image: radial-gradient(3px 3px at 20% 30%, #fff 50%, transparent 51%), radial-gradient(2px 2px at 70% 10%, #fff 50%, transparent 51%),
+      radial-gradient(4px 4px at 45% 60%, #fff 50%, transparent 51%), radial-gradient(2px 2px at 85% 75%, #fff 50%, transparent 51%),
+      radial-gradient(3px 3px at 10% 85%, #fff 50%, transparent 51%), radial-gradient(2px 2px at 60% 40%, #fff 50%, transparent 51%);
+    background-size: 220px 220px; animation: fall 9s linear infinite; opacity: 0.9; }
+  #rotate .snow.s2 { background-size: 300px 300px; animation-duration: 14s; opacity: 0.6; }
   @keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+  @keyframes bob { 0%, 100% { transform: rotate(-4deg) translateY(0); } 50% { transform: rotate(-4deg) translateY(-8px); } }
+  @keyframes fall { to { transform: translateY(50%); } }
+  @keyframes fly { 0% { transform: translate(0, 0) rotate(0); } 50% { transform: translate(65vw, -22vh) rotate(380deg); } 100% { transform: translate(140vw, 4vh) rotate(720deg); } }
   @media (orientation: portrait) { .touch #rotate { display: flex; } }
   @media (max-height: 320px) { html body .chunky { font-size: 12px !important; padding: 3px 9px !important; border-width: 2px !important; box-shadow: 0 2px 0 #1d3557 !important; } }
   .touch .chunky { font-size: 14px; padding: 5px 12px; border-width: 3px; border-radius: 12px; box-shadow: 0 3px 0 #1d3557; }
@@ -95,7 +117,19 @@
 <button id="hintBtn" class="chunky tbtn">💡 Hints</button>
 <form id="nameBox"><input id="nameInput" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="NAME" enterkeyhint="done">
   <button class="chunky" type="submit" style="background:#52b788">Save</button><button class="chunky" type="button" id="nameSkip" style="background:#fff">Skip</button></form>
-<div id="rotate"><div class="ph">📱</div><div>Turn your phone sideways<br>to toss some trees</div></div>
+<div id="rotate">
+  <svg viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 90 Q80 40 170 80 T400 60 V200 H0Z" fill="#c6dcef" class="r1"/>
+    <path d="M0 140 Q120 90 230 125 T400 110 V200 H0Z" fill="#fff" stroke="#1d3557" stroke-width="3" class="r2"/>
+    <g fill="#2d6a4f"><path d="M40 132 l14 -38 l14 38z"/><path d="M300 118 l11 -30 l11 30z"/><path d="M335 116 l15 -40 l15 40z"/></g>
+    <g fill="#fff"><path d="M49 106 l5 -12 l5 12z"/><path d="M307 98 l4 -10 l4 10z"/><path d="M345 89 l5 -13 l5 13z"/></g>
+  </svg>
+  <div class="snow"></div><div class="snow s2"></div>
+  <div class="fly">🎄</div>
+  <div class="title">TREE<br>TOSSER</div>
+  <div class="tag">Fire Christmas trees.<br>Land them the right way up.</div>
+  <div class="card"><div class="ph">📱</div><div>Turn your phone sideways<br>to start tossing</div></div>
+</div>
 <button id="thingBtn" class="chunky" title="What to fire (Q / E)"></button>
 <button id="tiltBtn" class="chunky tbtn" title="Steer the spin by tilting your phone">📱 Tilt off</button>
 <button id="soundBtn" class="chunky" title="Sound on / off (N)">🔊</button>
@@ -1342,6 +1376,7 @@ document.getElementById('shareBtn').addEventListener('click', async e => {
 // Touch-only HTML buttons, shown when they apply
 let nameBoxOpen = false;
 function syncButtons() {
+  document.body.classList.toggle('night', NIGHT);
   const tlb = document.getElementById('tiltBtn'), tlTxt = performance.now() - (tilt.msgT || -1e9) < 2500 ? '📱 Motion not allowed' : tilt.on ? '📱 Tilt on' : '📱 Tilt off';
   if (tlb.textContent !== tlTxt) tlb.textContent = tlTxt;
   tlb.style.background = tilt.on ? '#ffd166' : '#fff';
