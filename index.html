@@ -589,10 +589,10 @@ function update(dt) {
 }
 
 // ---------------------------------------------------------------------------
-// Local leaderboard (top 10 per mode, kept in localStorage)
+// Local leaderboard (top 3 per mode, kept in localStorage)
 // ---------------------------------------------------------------------------
-const BOARD_SIZE = 10;
-const loadBoard = m => { try { return JSON.parse(localStorage.getItem('treetoss.board.' + m) || '[]'); } catch { return []; } };
+const BOARD_SIZE = 3;
+const loadBoard = m => { try { return JSON.parse(localStorage.getItem('treetoss.board.' + m) || '[]').slice(0, BOARD_SIZE); } catch { return []; } };
 const boards = { distance: loadBoard('distance'), target: loadBoard('target') };
 let playerName = '';
 try { playerName = localStorage.getItem('treetoss.name') || ''; } catch { }
