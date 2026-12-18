@@ -617,7 +617,11 @@ function update(dt) {
   // camera
   const base = BASE_SCALE * Math.max(0.6, U);   // smaller world on small screens
   let targetScale = base;
-  if (state !== 'aim' && state !== 'charging' && state !== 'menu') targetScale = Math.min(base, (groundY - 130 * U) / (Math.max(0, tree.y, groundH(tree.x) + 3) + 5));
+  if (state === 'aim' || state === 'charging') {   // pinch / mouse-wheel zoom while aiming, to look down the range
+    aimZoom = Math.max(zoomMin(base), Math.min(1, aimZoom));
+    targetScale = base * aimZoom;
+    if (touch.pinch) scale = targetScale;   // follow the fingers directly
+  } else if (state !== 'menu') targetScale = Math.min(base, (groundY - 130 * U) / (Math.max(0, tree.y, groundH(tree.x) + 3) + 5));
   scale += (targetScale - scale) * Math.min(1, dt * 3);
   camX = Math.max(tree.x, (W * 0.2) / scale);
 }
@@ -842,18 +846,34 @@ cvs.addEventListener('click', e => {
   const c = cardAt(e.clientX, e.clientY);
   if (c) { cvs.style.cursor = ''; goFullscreen(); setMode(c.mode); }
 });
-// Touch: drag to aim, hold the fire button for power, hold left / right half of the screen to spin
-const touch = { aimId: null, aimY: 0, fireId: null, spin: new Map() };
+// Zoom while aiming: 1 = normal view, smaller = zoomed out. It can go out just far enough to see the target
+// (or about 160 m in distance mode), keeping the cannon where it is.
+let aimZoom = 1;
+const zoomMin = base => Math.max(0.12, Math.min(1, (W * 0.72) / ((mode === 'target' ? Math.max(60, target + 12) : 160) * base)));
+cvs.addEventListener('wheel', e => {
+  if (state !== 'aim' && state !== 'charging') return;
+  e.preventDefault();
+  aimZoom *= Math.exp(-e.deltaY * 0.0015);
+}, { passive: false });
+// Touch: drag to aim, hold the fire button for power, hold left / right half of the screen to spin,
+// two fingers to pinch-zoom while aiming
+const touch = { aimId: null, aimY: 0, aimDeg0: 0, fireId: null, spin: new Map(), pts: new Map(), pinch: null };
+const pinchDist = () => { const [a, b] = [...touch.pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
 let fireBtn = { x: -999, y: -999, r: 0 };   // in HUD (virtual) coordinates, set when drawn
 const sideOf = x => (x < W / 2 ? -1 : 1);
 cvs.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse' || settingsOpen) return;
   if (state === 'menu') goFullscreen();   // first tap anywhere on the title screen goes full screen
   const vx = e.clientX / U, vy = e.clientY / U;
-  if (state === 'aim' || state === 'charging') {
+  touch.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (state === 'aim' && touch.pts.size === 2 && touch.fireId === null) {
+    // second finger down: this is a pinch, not an aim drag
+    if (touch.aimId !== null) { aimDeg = touch.aimDeg0; touch.aimId = null; }
+    touch.pinch = { d0: pinchDist(), z0: aimZoom };
+  } else if (state === 'aim' || state === 'charging') {
     if (state === 'aim' && Math.hypot(vx - fireBtn.x, vy - fireBtn.y) < fireBtn.r * 1.25) {
       touch.fireId = e.pointerId; state = 'charging'; chargeT = 0; power = 0;
-    } else if (touch.aimId === null) { touch.aimId = e.pointerId; touch.aimY = e.clientY; }
+    } else if (touch.aimId === null && !touch.pinch) { touch.aimId = e.pointerId; touch.aimY = e.clientY; touch.aimDeg0 = aimDeg; }
   } else if (state === 'flight') {
     touch.spin.set(e.pointerId, sideOf(e.clientX));
   } else if (state === 'result' && !result.entry?.editing) {
@@ -862,6 +882,8 @@ cvs.addEventListener('pointerdown', e => {
   try { cvs.setPointerCapture(e.pointerId); } catch { }
 });
 cvs.addEventListener('pointermove', e => {
+  if (touch.pts.has(e.pointerId)) touch.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touch.pinch && touch.pts.size >= 2) aimZoom = touch.pinch.z0 * pinchDist() / touch.pinch.d0;
   if (e.pointerId === touch.aimId && (state === 'aim' || state === 'charging')) {
     aimDeg = Math.max(ANGLE_MIN, Math.min(ANGLE_MAX, aimDeg + (touch.aimY - e.clientY) * 0.3));
     touch.aimY = e.clientY;
@@ -869,6 +891,8 @@ cvs.addEventListener('pointermove', e => {
   if (touch.spin.has(e.pointerId)) touch.spin.set(e.pointerId, sideOf(e.clientX));
 });
 function endTouch(e) {
+  touch.pts.delete(e.pointerId);
+  if (touch.pts.size < 2) touch.pinch = null;
   if (e.pointerId === touch.fireId) { touch.fireId = null; if (state === 'charging') fire(); }
   if (e.pointerId === touch.aimId) touch.aimId = null;
   touch.spin.delete(e.pointerId);
@@ -1517,8 +1541,8 @@ function drawMenu() {
   const rows = Math.max(3, Math.min(BOARD_SIZE, Math.floor((H - boardY - 60) / 24)));
   if (menuSel !== 'daily') drawBoard(menuSel, W / 2, boardY, Math.min(rows, stacked ? BOARD_SIZE : 5));
   ctx.fillStyle = TH.hint; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText(isTouch ? 'Drag up / down to aim  ·  hold 🔥 for power  ·  hold left / right of the screen to spin (or turn on 📱 Tilt and steer)'
-    : 'In game: ↑ ↓ aim  ·  hold SPACE for power  ·  ← → spin the tree  ·  Esc new tree  ·  Q / E what to fire  ·  M menu  ·  S nerdy things  ·  N sound', W / 2, H - 22);
+  ctx.fillText(isTouch ? 'Drag up / down to aim  ·  hold 🔥 for power  ·  hold left / right of the screen to spin (or turn on 📱 Tilt and steer)  ·  pinch to zoom out'
+    : 'In game: ↑ ↓ aim  ·  hold SPACE for power  ·  ← → spin the tree  ·  Esc new tree  ·  mouse wheel zooms  ·  Q / E what to fire  ·  M menu  ·  S nerdy things  ·  N sound', W / 2, H - 22);
 }
 
 function drawHUD() {
@@ -1717,7 +1741,7 @@ function render(dt) {
     for (let x = tree.plantX - 4; x <= tree.plantX + 4; x += 0.1) ctx.lineTo(x, groundH(x));
     ctx.lineTo(tree.plantX + 4, 100); ctx.closePath(); ctx.clip();
   }
-  const boost = Math.min(2.5, Math.max(1, 14 / scale));   // draw it bigger when the camera zooms far out (looks only)
+  const boost = state === 'aim' || state === 'charging' ? 1 : Math.min(2.5, Math.max(1, 14 / scale));   // draw it bigger when the camera zooms far out (looks only)
   if (NIGHT) {   // soft moonlit halo so the tree stands out against the dark sky
     const hr = (P.tip - P.base) * 0.95 * boost, cy = (P.tip + P.base) / 2 * boost, hx = tree.x + Math.sin(tree.th) * cy, hy = tree.y + Math.cos(tree.th) * cy;
     const hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, hr);
