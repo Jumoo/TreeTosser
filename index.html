@@ -188,8 +188,8 @@ const TUNE = [
   ['hilliness', 'Hilliness', 0, 3, 0.1, 'Landing & hills'],
   ['targetRadius', 'Scoring radius (m)', 3, 60, 1, 'Target mode'],
   ['flipBonus', 'Stunt bonus (pts)', 0, 200, 5, 'Stunts'],
-  ['rocketThrust', 'Rocket thrust', 0, 15, 0.5, 'Stunts'],
-  ['rocketFuel', 'Rocket fuel (s)', 0.5, 6, 0.5, 'Stunts'],
+  ['rocketThrust', 'Thrust (m/s²)', 0, 15, 0.5, '🚀 Rocket tree'],
+  ['rocketFuel', 'Fuel (seconds)', 0.5, 6, 0.5, '🚀 Rocket tree'],
   ['perfectTilt', 'Perfect tilt (deg)', 1, 30, 1, 'Landing & hills'],
   ['standTilt', 'Stand tilt (deg)', 5, 60, 1, 'Landing & hills'],
   ['airDrag', 'Air drag', 0, 0.01, 0.0005, 'Air & wind'],
@@ -1931,7 +1931,7 @@ function buildTune() {
     box.appendChild(l);
   }
 }
-const GROUP_ORDER = ['Launch', 'Spin & control', 'Air & wind', 'Landing & hills', 'Target mode', 'Stunts', 'Effects'];
+const GROUP_ORDER = ['Launch', 'Spin & control', 'Air & wind', 'Landing & hills', 'Target mode', 'Stunts', '🚀 Rocket tree', 'Effects'];
 const RIGHT_GROUPS = ['Air & wind', 'Landing & hills'];
 function toggleTune(open = !settingsOpen) {
   settingsOpen = open;
