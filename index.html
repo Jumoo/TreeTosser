@@ -415,7 +415,7 @@ function loadTree() {
 }
 function reset(again = false) {   // again: on a finished level, have another go instead of moving on
   if (lvl) {
-    if (state === 'result' && result.stars) {
+    if (state === 'result' && canMoveOn()) {
       if (!again) { if (lvlIdx < LEVELS.length - 1) startLevel(lvlIdx + 1); else goMap(); return; }
       treesLeft = 0;
     }
@@ -1569,7 +1569,7 @@ function syncButtons() {
   if (sb.textContent !== icon) sb.textContent = icon;
   const show = (id, on, how = 'block') => { const el = document.getElementById(id), v = on ? how : 'none'; if (el.style.display !== v) el.style.display = v; };
   show('newBtn', isTouch && !daily && (state === 'flight' || state === 'planted' || state === 'crashed' || state === 'rolling' || state === 'sliding'));
-  show('againBtn', !!lvl && state === 'result' && result.stars > 0 && resultT > 1);
+  show('againBtn', !!lvl && state === 'result' && canMoveOn() && resultT > 1);
   show('hintBtn', isTouch && aiming() && !lvl?.noHint && (state === 'aim' || state === 'charging'));
   document.getElementById('hintBtn').textContent = showHints ? '💡 Hints on' : '💡 Hints off';
   const wantName = isTouch && state === 'result' && !!result?.entry?.editing;
