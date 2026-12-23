@@ -914,7 +914,7 @@ cvs.addEventListener('mousemove', e => {
   if (onSun(e.clientX, e.clientY)) { cvs.style.cursor = 'pointer'; return; }
   if (state !== 'menu') { cvs.style.cursor = ''; return; }
   const c = cardAt(e.clientX, e.clientY);
-  if (c && menuPage === 'map') { if (c.mode !== 'back') mapSel = c.mode; }
+  if (c && menuPage === 'map') { if (typeof c.mode === 'number') mapSel = c.mode; }
   else if (c) menuSel = c.mode;
   cvs.style.cursor = c ? 'pointer' : '';
 });
@@ -924,7 +924,8 @@ cvs.addEventListener('click', e => {
   const c = cardAt(e.clientX, e.clientY);
   if (menuPage === 'map') {   // (not the tail end of the tap that opened the map)
     if (!c || menuT < 0.35) return;
-    if (c.mode === 'back' || !isTouch || mapSel === c.mode) pickLevel(c.mode); else { mapSel = c.mode; pickLevel(c.mode); }
+    if (typeof c.mode === 'number') mapSel = c.mode;
+    pickLevel(c.mode);
     return;
   }
   if (c) { cvs.style.cursor = ''; goFullscreen(); setMode(c.mode); }
@@ -1674,7 +1675,7 @@ function drawMenu() {
   const top = stacked ? titleY + 130 : H * 0.36;
   const cards = [
     { mode: 'target', icon: '🎯', name: 'TARGET', line: '5 rounds. Hit the mark.', bestTxt: bestRound ? `BEST TOTAL ${bestRound}` : 'No best yet' },
-    { mode: 'levels', icon: '⭐', name: 'LEVELS', line: `${LEVELS.length} levels. Mind the snowmen.`, bestTxt: starTotal() ? `${starTotal()} of ${LEVELS.length * 3} stars` : 'No stars yet' },
+    { mode: 'levels', icon: '⭐', name: 'LEVELS', line: `${LEVELS.length} levels. Mind the snowmen.`, bestTxt: starTotal() ? `${starTotal()} of ${LEVELS.length * 3} stars  ·  ${diff().name}` : 'No stars yet' },
     (() => {
       const d = loadDaily(), st = loadStreak(), tot = d.shots.reduce((a, b) => a + b, 0);
       const streak = st.n > 1 && (st.last === d.day) ? `  ·  🔥 ${st.n}` : '';
