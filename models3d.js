@@ -371,6 +371,42 @@ export function cloudGeo(seed) {
   return bake(parts);
 }
 
+// ---------------------------------------------------------------------------
+// Level obstacles. Sizes match the capsules in levels.js
+// ---------------------------------------------------------------------------
+const painted = (parts, o = {}) => mesh(bake(parts), mat(0xffffff, { vertexColors: true, roughness: 0.7, ...o }));
+export function makeObstacle(o) {
+  const g = group();
+  if (o.k === 'snowman') { const m = mesh(snowmanGeo(), mat(0xffffff, { vertexColors: true, roughness: 0.7 })); m.scale.setScalar(o.h / 2.35); m.rotation.y = -0.5; g.add(m); }
+  if (o.k === 'pine') {
+    const m = mesh(pineGeo(1), mat(0xffffff, { vertexColors: true, roughness: 0.75, emissive: 0x2fa857, emissiveIntensity: 0.12 })); m.scale.setScalar(o.h); m.position.y = -0.2; g.add(m);
+    const lights = [];   // fairy lights, so it stands out from the woods behind
+    for (let i = 0; i < 26; i++) {
+      const t = i / 25, a = i * 1.9, r = (0.3 * (1 - t) + 0.02) * o.h, c = BULB[i % 5], l = mat(c, { roughness: 0.2, emissive: c, emissiveIntensity: 0.3 });
+      const b = mesh(ball, l, Math.sin(a) * r, (0.24 + t * 0.72) * o.h, Math.cos(a) * r, false); b.scale.setScalar(0.017 * o.h); g.add(b); lights.push(l);
+    }
+    g.userData.lights = lights;
+  }
+  if (o.k === 'hoop') {
+    const parts = [], n = 16;
+    for (let i = 0; i < n; i++) parts.push([new T.TorusGeometry(o.r, 0.62, 12, 5, Math.PI * 2 / n), i % 2 ? 0xffffff : 0xe63946, 0, 0, 0, 1, 1, 1, 0, 0, i * Math.PI * 2 / n]);
+    const ring = painted(parts, { roughness: 0.35, emissive: 0xffffff, emissiveIntensity: 0.05 }); ring.rotation.y = Math.PI / 2 - 0.45;   // turned a little, so you can see it is a hoop
+    const tilt = group(ring); tilt.rotation.z = o.a; g.add(tilt); g.userData.ring = ring;
+  }
+  if (o.k === 'sleigh') {
+    const red = 0xd62232, gold = 0xffc928, fur = 0xa06a3c, dark = 0x5f3d22, box = (w, h, d, c, x, y, z = 0, rz = 0) => [roundedBox(w, h, d, 0.08), c, x, y, z, 1, 1, 1, 0, 0, rz];
+    const parts = [box(3.1, 0.3, 1.5, red, -0.8, -0.4), box(0.25, 1.5, 1.5, red, -2.25, 0.3, 0, 0.15), box(0.25, 0.9, 1.5, red, 0.75, 0, 0, -0.35)];
+    for (const z of [-0.72, 0.72]) parts.push(box(2.9, 0.75, 0.14, red, -0.8, 0, z), box(2.9, 0.12, 0.2, gold, -0.8, 0.4, z), box(3.5, 0.12, 0.14, gold, -0.6, -0.9, z), box(0.12, 0.5, 0.1, gold, -1.7, -0.7, z), box(0.12, 0.5, 0.1, gold, 0.1, -0.7, z), [new T.TorusGeometry(0.42, 0.07, 8, 14, Math.PI * 0.8), gold, 1.12, -0.48, z, 1, 1, 1, 0, 0, -Math.PI / 2]);
+    parts.push([ball, 0x8a5a33, -1.3, 0.45, 0, 0.75, 0.7, 0.6], [ball, 0x8a5a33, -1.15, 1.15, 0, 0.2]);                 // sack of presents
+    parts.push([ball, fur, 3, 0, 0, 0.8, 0.4, 0.36], [ball, fur, 3.62, 0.42, 0, 0.24, 0.42, 0.22], [ball, fur, 3.9, 0.72, 0, 0.36, 0.23, 0.22], [ball, 0xffffff, 2.2, 0.15, 0, 0.16]);
+    for (const z of [-1, 1]) parts.push([bar(0.7, 0.05), dark, 3.65, 1.15, z * 0.2, 1, 1, 1, z * 0.35, 0, 0.3], [bar(0.35, 0.04), dark, 3.72, 1.3, z * 0.3, 1, 1, 1, z * 0.35, 0, -0.8], [ball, NAVY, 4.0, 0.82, z * 0.19, 0.05], [bar(2.2, 0.03), gold, 1.9, 0.1, z * 0.34, 1, 1, 1, 0, 0, Math.PI / 2]);
+    const sled = group(painted(parts)), nose = mesh(ball, mat(0xff3b3b, { roughness: 0.2, emissive: 0xff2020, emissiveIntensity: 1.2 }), 4.26, 0.7, 0, false); nose.scale.setScalar(0.13); sled.add(nose);
+    const legs = [2.5, 2.65, 3.35, 3.5].map((x, i) => { const l = group(mesh(bar(0.8, 0.07), mat(dark), 0, -0.4, 0)); l.position.set(x, -0.2, i % 2 ? 0.2 : -0.2); sled.add(l); return l; });
+    g.add(sled); g.userData = { sled, legs };
+  }
+  return g;
+}
+
 // The target: a fat striped disc on a pole, facing the player with a slight turn towards the cannon
 export function makeTarget() {
   const g = group(), disc = group(), pole = mesh(new T.CylinderGeometry(0.17, 0.2, 6.6, 14), mat(0x9c6236, { roughness: 0.85 }), 0, 1.3, 0);
