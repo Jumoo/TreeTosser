@@ -50,13 +50,15 @@ const levelAt = i => {
 };
 
 let lvl = null, lvlIdx = 0, treesLeft = 3, lvlT = 0, obs = [], userCfg = null;
-// Stars are kept separately for each difficulty, but a star on any of them unlocks the next level
+// Stars are kept separately for each difficulty, but two on any of them unlock the next level
 const starStore = k => 'treetoss.levels' + (k === 'normal' ? '' : '.' + k);
 const earned = {};
 for (const k of DIFF_KEYS) { try { earned[k] = JSON.parse(localStorage.getItem(starStore(k)) || '[]'); } catch { } if (!Array.isArray(earned[k])) earned[k] = []; }
 const starsFor = (i, k = diffKey) => earned[k][i] || 0, starTotal = () => LEVELS.reduce((t, _, i) => t + starsFor(i), 0);
-const unlocked = i => i === 0 || DIFF_KEYS.some(k => starsFor(i - 1, k) > 0);
-const nextToPlay = () => { const i = LEVELS.findIndex((_, i) => !starsFor(i)); return i < 0 ? 0 : i; };
+const STARS_TO_UNLOCK = 2;
+const unlocked = i => i === 0 || DIFF_KEYS.some(k => starsFor(i - 1, k) >= STARS_TO_UNLOCK || starsFor(i, k) > 0);   // (or already played)
+const canMoveOn = () => result.stars > 0 && (lvlIdx === LEVELS.length - 1 || unlocked(lvlIdx + 1));
+const nextToPlay = () => { const i = LEVELS.findIndex((_, i) => starsFor(i) < STARS_TO_UNLOCK); return i < 0 ? 0 : i; };
 const aiming = () => mode === 'target' || !!lvl;   // modes with a target to hit
 
 function startLevel(i) {
@@ -90,7 +92,7 @@ function finishLevel(landedAt) {
   const extra = { bull: result.bull, perfect: result.type === 'perfect', flips: result.flips >= lvl.n, hoops: hoops.every(o => o.done) }[lvl.third];
   result.stars = !inZone ? 0 : !up ? 1 : extra ? 3 : 2;
   result.score = result.stars; result.newStars = result.stars > starsFor(lvlIdx);
-  result.unlocks = result.stars > 0 && lvlIdx < LEVELS.length - 1 && !unlocked(lvlIdx + 1);
+  result.unlocks = result.stars >= STARS_TO_UNLOCK && lvlIdx < LEVELS.length - 1 && !unlocked(lvlIdx + 1);
   if (result.bull) { bullFall = 0; sfx.topple(); }
   if (result.newStars) { earned[diffKey][lvlIdx] = result.stars; try { localStorage.setItem(starStore(diffKey), JSON.stringify(Array.from(LEVELS, (_, i) => starsFor(i)))); } catch { } }
 }
@@ -290,7 +292,7 @@ function drawMap() {
       textOut(open ? `${i + 1}` : '🔒', x + 34, my + 2, open ? 32 : 24, open ? '#fff' : '#e9eef4', 'center');
       ctx.fillStyle = OUTLINE; ctx.textAlign = 'left'; ctx.font = 'bold 19px "Trebuchet MS", sans-serif'; ctx.fillText(l.name, x + 66, my - 13, pw - 120);
       if (open) for (let s = 0; s < 3; s++) drawStar(x + 78 + s * 30, my + 17, 11, s < starsFor(i));
-      else { ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.fillText('Get a star on the level before', x + 66, my + 15, pw - 120); }
+      else { ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.fillText(`Get ${STARS_TO_UNLOCK} stars on the level before`, x + 66, my + 15, pw - 120); }
       ctx.textAlign = 'center'; ctx.font = '30px sans-serif'; ctx.fillStyle = OUTLINE; ctx.globalAlpha = open ? 1 : 0.4; ctx.fillText(THINGS[l.thing].icon, x + pw - 32, my + 2); ctx.globalAlpha = 1;
     }
   });
@@ -320,15 +322,15 @@ function drawLevelHUD(flying) {
   }
 }
 function drawLevelResult(t, popText, y) {
-  const n = result.stars, off = Math.max(0, Math.abs(result.miss) - lvl.zone), dir = result.miss < 0 ? 'short' : 'long';
+  const n = result.stars, on = canMoveOn(), left = `${treesLeft} ${treesLeft > 1 ? 'throws' : 'throw'} left`, off = Math.max(0, Math.abs(result.miss) - lvl.zone), dir = result.miss < 0 ? 'short' : 'long';
   for (let i = 0; i < 3; i++) {
     const at = 0.35 + i * 0.25, k = t < at ? 0 : 1 + 0.5 * Math.max(0, 1 - (t - at) / 0.2);
     drawStar(W / 2 + (i - 1) * 110, y - (i === 1 ? 12 : 0), i < n && k ? 44 * k : 44, i < n && !!k);
   }
   y += 88;
   popText(n ? `${Math.abs(result.miss).toFixed(1)} m from the middle${result.flips ? `  ·  ${result.flips} flip${result.flips > 1 ? 's' : ''}` : ''}` : `${off.toFixed(1)} m ${dir} of the zone`, y, 24, '#fff', 0.5); y += 38;
-  popText(n === 3 ? 'FULL MARKS!' : n === 2 ? `For the third star: ${THIRD[lvl.third](lvl).toLowerCase()}` : n === 1 ? 'Land it the right way up for another star'
-    : treesLeft ? `${treesLeft} ${treesLeft > 1 ? 'throws' : 'throw'} left` : 'OUT OF TREES!', y, 22, '#ffd166', 0.9); y += 44;
+  popText(n === 3 ? 'FULL MARKS!' : n === 2 ? `For the third star: ${THIRD[lvl.third](lvl).toLowerCase()}` : n === 1 ? (on ? 'Land it the right way up for another star' : `Land it upright to unlock the next level  ·  ${treesLeft ? left : 'out of trees!'}`)
+    : treesLeft ? left : 'OUT OF TREES!', y, 22, '#ffd166', 0.9); y += 44;
   if (result.unlocks) { popText(`LEVEL ${lvlIdx + 2} UNLOCKED!`, y, 28 + Math.sin(t * 8) * 1.5, '#95d5b2', 1.1); y += 44; }
-  if (t > 1) promptPulse(`${PRESS} ▶ ${n ? (lvlIdx < LEVELS.length - 1 ? 'next level' : 'level map') : treesLeft ? 'throw again' : 'start the level again'}${n && !isTouch ? '     R  try again' : ''}`, y, t - 1);
+  if (t > 1) promptPulse(`${PRESS} ▶ ${on ? (lvlIdx < LEVELS.length - 1 ? 'next level' : 'level map') : treesLeft ? 'throw again' : 'start the level again'}${on && !isTouch ? '     R  try again' : ''}`, y, t - 1);
 }
