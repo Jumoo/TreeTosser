@@ -17,8 +17,9 @@ Play it at **https://toss.jumoo.co.uk**.
 ### Modes
 
 - **Levels**: twelve levels in three worlds, each with its own target, wind,
-  obstacles and thing to fire. Three throws a go. One star for landing in the zone, two for
+  obstacles and thing to fire. One star for landing in the zone, two for
   landing upright, three for the level's challenge. A star unlocks the next level.
+  Easy, Normal and Hard change the target size, the wind and how many throws you get, and keep separate stars.
 - **Target**: five rounds, each with a target distance. Points for how close
   you land, how cleanly you land, and how far the target is.
 - **Distance**: score the distance you reach, plus a stunt bonus for full flips.

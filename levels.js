@@ -10,7 +10,7 @@
 // ---------------------------------------------------------------------------
 const WORLDS = [{ name: 'NURSERY SLOPES', icon: '⛄', col: '#95d5b2' }, { name: 'WINDY WOODS', icon: '🌲', col: '#ffd166' }, { name: 'NORTH POLE', icon: '🌙', col: '#a5c8ff' }];
 const LEVELS = [
-  { name: 'First Flight', tip: 'Match the power to the yellow marker', thing: 'tree', target: 60, zone: 25, wind: 0, gust: 0, hill: 0.3, terr: [0, 0, 0], third: 'bull', obs: [] },
+  { name: 'First Flight', tip: 'Match the power to the yellow marker', noHintTip: 'No power marker on this one. Trust your gut', thing: 'tree', target: 60, zone: 25, wind: 0, gust: 0, hill: 0.3, terr: [0, 0, 0], third: 'bull', obs: [] },
   { name: 'Go Long', tip: 'Further means faster, and harder to steer', thing: 'tree', target: 120, zone: 22, wind: 0, gust: 0, hill: 0.5, terr: [1, 2, 0], third: 'perfect', obs: [] },
   { name: 'Mind the Snowman', tip: 'Aim high to clear him', thing: 'tree', target: 85, zone: 24, wind: 0, gust: 0, hill: 0.4, terr: [2, 0, 1], third: 'bull', obs: [{ k: 'snowman', x: 50, h: 17 }] },
   { name: 'Show Off', tip: 'Sprouts spin fast. Do a flip!', thing: 'sprout', target: 110, zone: 22, wind: 0, gust: 0, hill: 0.6, terr: [3, 1, 2], third: 'flips', n: 2, obs: [{ k: 'snowman', x: 45, h: 12 }, { k: 'snowman', x: 76, h: 16 }] },
@@ -30,20 +30,38 @@ const THIRD = {
   bull: () => 'Hit the bullseye, upright', perfect: () => 'Land it perfectly upright', flips: l => `Do ${l.n} full flips and land upright`,
   hoops: l => l.obs.filter(o => o.k === 'hoop').length > 1 ? 'Fly through both hoops and land upright' : 'Fly through the hoop and land upright',
 };
-const TREES_PER_LEVEL = 3;
+// Difficulty: zone and wind (and gusts) are multiplied by these. hint: true / false overrides the level's own setting
+const DIFFS = {
+  easy: { name: 'EASY', col: '#95d5b2', zone: 1.4, wind: 0.5, throws: 5, hint: true },
+  normal: { name: 'NORMAL', col: '#ffd166', zone: 1, wind: 1, throws: 3 },
+  hard: { name: 'HARD', col: '#ff8fa3', zone: 0.8, wind: 1.4, throws: 2, hint: false },
+};
+const DIFF_KEYS = Object.keys(DIFFS);
+let diffKey = 'normal';
+try { if (DIFFS[localStorage.getItem('treetoss.difficulty')]) diffKey = localStorage.getItem('treetoss.difficulty'); } catch { }
+const diff = () => DIFFS[diffKey];
+function setDiff(k) {
+  if (lvl || !DIFFS[k] || k === diffKey) return;
+  diffKey = k; try { localStorage.setItem('treetoss.difficulty', k); } catch { } sfx.click();
+}
+const levelAt = i => {
+  const l = LEVELS[i], d = diff(), noHint = d.hint === undefined ? l.noHint : !d.hint;
+  return { ...l, noHint, tip: noHint && l.noHintTip || l.tip, zone: Math.round(l.zone * d.zone), wind: l.wind * d.wind, gust: l.gust * d.wind };
+};
 
-let lvl = null, lvlIdx = 0, treesLeft = TREES_PER_LEVEL, lvlT = 0, obs = [], userCfg = null;
-let earned = [];
-try { earned = JSON.parse(localStorage.getItem('treetoss.levels') || '[]'); } catch { }
-if (!Array.isArray(earned)) earned = [];
-const starsFor = i => earned[i] || 0, starTotal = () => LEVELS.reduce((t, _, i) => t + starsFor(i), 0);
-const unlocked = i => i === 0 || starsFor(i - 1) > 0;
+let lvl = null, lvlIdx = 0, treesLeft = 3, lvlT = 0, obs = [], userCfg = null;
+// Stars are kept separately for each difficulty, but a star on any of them unlocks the next level
+const starStore = k => 'treetoss.levels' + (k === 'normal' ? '' : '.' + k);
+const earned = {};
+for (const k of DIFF_KEYS) { try { earned[k] = JSON.parse(localStorage.getItem(starStore(k)) || '[]'); } catch { } if (!Array.isArray(earned[k])) earned[k] = []; }
+const starsFor = (i, k = diffKey) => earned[k][i] || 0, starTotal = () => LEVELS.reduce((t, _, i) => t + starsFor(i), 0);
+const unlocked = i => i === 0 || DIFF_KEYS.some(k => starsFor(i - 1, k) > 0);
 const nextToPlay = () => { const i = LEVELS.findIndex((_, i) => !starsFor(i)); return i < 0 ? 0 : i; };
 const aiming = () => mode === 'target' || !!lvl;   // modes with a target to hit
 
 function startLevel(i) {
   leaveDaily(); leaveLevel();
-  lvl = LEVELS[i]; lvlIdx = i; mode = 'levels'; treesLeft = TREES_PER_LEVEL;
+  lvl = levelAt(i); lvlIdx = i; mode = 'levels'; treesLeft = diff().throws;
   // everyone plays levels with the standard physics, whatever the Nerdy things sliders say
   userCfg = { ...CFG };
   Object.assign(CFG, DEFAULTS, { snow: lvl.snow ?? userCfg.snow, tiltSens: userCfg.tiltSens, hilliness: lvl.hill, windGust: lvl.gust, targetRadius: lvl.zone });
@@ -60,7 +78,7 @@ function leaveLevel() {
 }
 // Get a throw ready. The random numbers restart too, so you can learn from the last one.
 function resetLevel() {
-  if (treesLeft <= 0) treesLeft = TREES_PER_LEVEL;
+  if (treesLeft <= 0) treesLeft = diff().throws;
   target = lvl.target; rnd = mulberry32(hashStr('level|' + lvlIdx));
   for (const o of obs) { o.done = false; o.hitT = 99; }
 }
@@ -72,9 +90,9 @@ function finishLevel(landedAt) {
   const extra = { bull: result.bull, perfect: result.type === 'perfect', flips: result.flips >= lvl.n, hoops: hoops.every(o => o.done) }[lvl.third];
   result.stars = !inZone ? 0 : !up ? 1 : extra ? 3 : 2;
   result.score = result.stars; result.newStars = result.stars > starsFor(lvlIdx);
-  result.unlocks = !starsFor(lvlIdx) && result.stars > 0 && lvlIdx < LEVELS.length - 1;
+  result.unlocks = result.stars > 0 && lvlIdx < LEVELS.length - 1 && !unlocked(lvlIdx + 1);
   if (result.bull) { bullFall = 0; sfx.topple(); }
-  if (result.newStars) { earned[lvlIdx] = result.stars; try { localStorage.setItem('treetoss.levels', JSON.stringify(Array.from(LEVELS, (_, i) => starsFor(i)))); } catch { } }
+  if (result.newStars) { earned[diffKey][lvlIdx] = result.stars; try { localStorage.setItem(starStore(diffKey), JSON.stringify(Array.from(LEVELS, (_, i) => starsFor(i)))); } catch { } }
 }
 
 // ---------------------------------------------------------------------------
@@ -235,10 +253,11 @@ function drawObstacles() {
 // ---------------------------------------------------------------------------
 let menuPage = 'cards', mapSel = 0, mapCards = [];
 function goMap(sel = lvl ? lvlIdx : nextToPlay()) { goMenu(); menuPage = 'map'; menuSel = 'levels'; mapSel = sel; }
-function pickLevel(i) { if (i === 'back') goMenu('levels'); else if (unlocked(i)) startLevel(i); else sfx.click(); }
+function pickLevel(i) { if (i === 'back') goMenu('levels'); else if (DIFFS[i]) setDiff(i); else if (unlocked(i)) startLevel(i); else sfx.click(); }
 function mapKey(e) {
   const go = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -4, ArrowRight: 4 }[e.key];
   if (go && mapSel + go >= 0 && mapSel + go < LEVELS.length) { mapSel += go; sfx.click(); }
+  setDiff(DIFF_KEYS[+e.key - 1]);
   if (e.key === ' ' || e.key === 'Enter') pickLevel(mapSel);
   if (e.key === 'Escape' || e.key === 'm' || e.key === 'M') pickLevel('back');
 }
@@ -248,15 +267,19 @@ function drawStar(x, y, r, on) {
 }
 function drawMap() {
   ctx.fillStyle = 'rgba(29,53,87,0.45)'; ctx.fillRect(0, 0, W, H);
-  textOut('LEVELS', W / 2, 64, 64, '#ffd166', 'center');
-  drawStar(W / 2 - 52, 124, 15, true); textOut(`${starTotal()} / ${LEVELS.length * 3}`, W / 2 - 28, 126, 24, '#fff');
-  const pw = Math.min(400, (W - 100) / 3), gap = 20, x0 = W / 2 - (pw * 3 + gap * 2) / 2, y0 = Math.max(165, H / 2 - 215), rh = 90;
+  textOut('LEVELS', W / 2, 56, 60, '#ffd166', 'center');
+  const pw = Math.min(400, (W - 100) / 3), gap = 20, x0 = W / 2 - (pw * 3 + gap * 2) / 2, y0 = Math.max(172, H / 2 - 208), rh = 90;
   const box = (c, fill) => {
     ctx.fillStyle = 'rgba(29,53,87,0.45)'; ctx.beginPath(); ctx.roundRect(c.x + 4, c.y + 5, c.w, c.h, 18); ctx.fill();
     ctx.fillStyle = fill; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 4; ctx.beginPath(); ctx.roundRect(c.x, c.y, c.w, c.h, 18); ctx.fill(); ctx.stroke();
   };
   mapCards = [{ mode: 'back', x: 24, y: 24, w: 130, h: 54 }];
   box(mapCards[0], '#fff'); ctx.fillStyle = OUTLINE; ctx.font = 'bold 22px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('◀ Back', 89, 52);
+  DIFF_KEYS.forEach((k, i) => {
+    const c = { mode: k, x: W / 2 - 219 + i * 148, y: 100, w: 142, h: 44 }, on = k === diffKey; mapCards.push(c); box(c, on ? DIFFS[k].col : '#b9c6d4');
+    ctx.fillStyle = OUTLINE; ctx.globalAlpha = on ? 1 : 0.65; ctx.font = 'bold 20px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center'; ctx.fillText(DIFFS[k].name, c.x + c.w / 2, c.y + c.h / 2 + 1); ctx.globalAlpha = 1;
+  });
+  drawStar(W / 2 + 254, 121, 15, true); textOut(`${starTotal()} / ${LEVELS.length * 3}`, W / 2 + 278, 123, 24, '#fff');
   WORLDS.forEach((w, k) => {
     const x = x0 + k * (pw + gap);
     textOut(`${w.icon} ${w.name}`, x + pw / 2, y0 + 12, 24, w.col, 'center');
@@ -271,16 +294,17 @@ function drawMap() {
       ctx.textAlign = 'center'; ctx.font = '30px sans-serif'; ctx.fillStyle = OUTLINE; ctx.globalAlpha = open ? 1 : 0.4; ctx.fillText(THINGS[l.thing].icon, x + pw - 32, my + 2); ctx.globalAlpha = 1;
     }
   });
-  const l = LEVELS[mapSel], y = y0 + 40 + 4 * rh + 22;
-  textOut(`${THINGS[l.thing].name}  ·  ${l.target} m  ·  ${l.tip}`, W / 2, y, 20, '#fff', 'center');
+  const l = levelAt(mapSel), y = y0 + 40 + 4 * rh + 22;
+  textOut(`${THINGS[l.thing].name}  ·  ${l.target} m, give or take ${l.zone}  ·  ${diff().throws} throws  ·  ${l.tip}`, W / 2, y, 20, '#fff', 'center');
   textOut(`★ in the zone   ★★ and upright   ★★★ ${THIRD[l.third](l)}`, W / 2, y + 30, 17, '#ffd166', 'center');
-  if (!isTouch) textOut('↑ ↓ ← → choose  ·  SPACE play  ·  Esc back', W / 2, H - 22, 15, '#fff', 'center');
+  if (!isTouch) textOut('↑ ↓ ← → choose  ·  SPACE play  ·  1 2 3 difficulty  ·  Esc back', W / 2, H - 22, 15, '#fff', 'center');
 }
 function drawLevelHUD(flying) {
   textOut(`${lvlIdx + 1}. ${lvl.name}`, 20, 36, 32, '#ffd166');
   // trees left in this go
-  for (let i = 0; i < TREES_PER_LEVEL; i++) { ctx.globalAlpha = i < treesLeft ? 1 : 0.25; textOut(P.icon, 36 + i * 40, 80, 28, '#fff', 'center'); } ctx.globalAlpha = 1;
-  textOut(`TARGET ${target} m`, 20, 122, 22, '#ffd166');
+  for (let i = 0; i < diff().throws; i++) { ctx.globalAlpha = i < treesLeft ? 1 : 0.25; textOut(P.icon, 36 + i * 40, 80, 28, '#fff', 'center'); } ctx.globalAlpha = 1;
+  textOut(`TARGET ${target} m`, 20, 122, 22, '#ffd166'); ctx.font = 'bold 22px "Trebuchet MS", sans-serif';
+  textOut(diff().name, 36 + ctx.measureText(`TARGET ${target} m`).width, 123, 15, diff().col);
   drawStar(31, 153, 10, true); textOut(THIRD[lvl.third](lvl), 48, 154, 15);
   const toGo = target - tree.x;
   if (flying) textOut(Math.abs(toGo) < 0.5 ? 'ON TARGET' : `${Math.abs(toGo).toFixed(0)} m ${toGo > 0 ? 'to go' : 'past'}`, 20, 184, 18);
@@ -288,7 +312,7 @@ function drawLevelHUD(flying) {
     const k = 1 + 0.6 * Math.max(0, 1 - popup.t / 0.18); ctx.globalAlpha = Math.min(1, (1.3 - popup.t) / 0.4);
     ctx.save(); ctx.translate(W / 2, H * 0.46); ctx.scale(k, k); ctx.rotate(-0.04); textOut(popup.text, 0, 0, 48, popup.col, 'center'); ctx.restore(); ctx.globalAlpha = 1;
   }
-  if ((state === 'aim' || state === 'charging') && treesLeft === TREES_PER_LEVEL && bannerT < 3.6) {
+  if ((state === 'aim' || state === 'charging') && treesLeft === diff().throws && bannerT < 3.6) {
     ctx.globalAlpha = bannerT < 3 ? 1 : (3.6 - bannerT) / 0.6; const k = 1 + 0.25 * Math.max(0, 1 - bannerT / 0.25);
     ctx.save(); ctx.translate(W / 2, H * 0.34); ctx.scale(k, k);
     textOut(`LEVEL ${lvlIdx + 1}`, 0, -62, 26, '#fff', 'center'); textOut(lvl.name.toUpperCase(), 0, 0, Math.min(72, W / 15), '#ffd166', 'center'); textOut(lvl.tip, 0, 58, 24, '#fff', 'center');
