@@ -214,9 +214,52 @@ function makeSanta() {
   g.userData = { face, lights: [], arms, vinyl: [red, wht, skin] };
   return g;
 }
+// All hat, nose and beard. A gonk's eyes are hidden, so the mouth and the floppy hat show the mood.
+function makeGonk() {
+  const g = group(), felt = c => mat(c, { roughness: 0.9, emissive: c, emissiveIntensity: 0.12 });
+  const red = felt(0xe63946), green = felt(0x2d8a4e), wht = felt(0xffffff), boot = mat(0x5c4033, { roughness: 0.7 }), skin = mat(0xf4a988, { roughness: 0.5 });
+  const put = (to, m, x, y, z, sx, sy = sx, sz = sx) => { const o = mesh(ball, m, x, y, z); o.scale.set(sx, sy, sz); to.add(o); return o; };
+  // a squat sack of a body, heavy at the bottom
+  const sack = [[0, -0.88], [0.38, -0.87], [0.47, -0.83], [0.53, -0.74], [0.56, -0.62], [0.56, -0.48], [0.54, -0.25], [0.51, -0.02], [0.47, 0.16], [0.42, 0.32], [0, 0.36]].map(([x, y]) => new T.Vector2(x, y));
+  g.add(mesh(new T.LatheGeometry(sack, 36), green));
+  for (const s of [-1, 1]) put(g, boot, s * 0.25, -0.84, 0.3, 0.21, 0.12, 0.27);
+  // beard: overlapping locks that narrow to a point, and a moustache either side of the nose
+  for (const [y, n, w, len] of [[-0.42, 1, 0.17, 0.34], [-0.25, 3, 0.16, 0.34], [-0.05, 5, 0.15, 0.32]]) for (let i = 0; i < n; i++) {
+    const k = i - (n - 1) / 2, a = k * 0.36; put(g, wht, Math.sin(a) * 0.5, y + Math.abs(k) * 0.05, Math.cos(a) * 0.5, w, len, 0.11).rotation.set(0, a, k * 0.12);
+  }
+  for (const s of [-1, 1]) put(g, wht, s * 0.17, 0.06, 0.6, 0.19, 0.085, 0.09).rotation.z = s * -0.3;
+  put(g, skin, 0, 0.17, 0.64, 0.17, 0.155, 0.16);
+  const arms = [-1, 1].map(s => {
+    const a = group(); put(a, green, 0, -0.24, 0, 0.12, 0.32, 0.12); put(a, wht, 0, -0.47, 0, 0.125, 0.06, 0.125); put(a, red, 0, -0.57, 0, 0.12);
+    a.position.set(s * 0.44, 0.05, 0); a.userData.s = s; g.add(a); return a;
+  });
+  // hat: a chain of tapering pieces, each hinged on the one below so it can flop
+  const brim = mesh(new T.TorusGeometry(0.47, 0.1, 12, 36), wht, 0, 0.3, 0); brim.rotation.x = Math.PI / 2; g.add(brim);
+  const N = 6, h = 0.175, R = i => 0.5 * (1 - i / N) ** 0.8 + 0.05, joints = [];
+  let at = g;
+  for (let i = 0; i < N; i++) {
+    const j = group(); j.position.y = i ? h : 0.32; at.add(j); at = j; joints.push(j);
+    const cloth = i % 2 ? wht : red;
+    j.add(mesh(new T.CylinderGeometry(R(i + 1), R(i), h, 28), cloth, 0, h / 2, 0)); put(j, cloth, 0, 0, 0, R(i), R(i) * 0.3, R(i));
+  }
+  put(at, wht, 0, h + 0.05, 0, 0.12);
+  // mouths, tucked under the moustache
+  const face = group(), arc = turn => { const m = mesh(new T.TorusGeometry(0.1, 0.022, 8, 18, Math.PI * 0.8), ink, 0, -0.1, 0.65, false); m.rotation.z = Math.PI * turn; return m; };
+  const smile = arc(1.1), frown = arc(0.1), shout = mesh(ball, mouthMat, 0, -0.12, 0.61, false); frown.position.y = -0.2;
+  face.add(smile, frown, shout); g.add(face);
+  let flop = 0;
+  face.userData.set = (mood, lx) => {
+    smile.visible = mood === 'happy'; frown.visible = mood === 'crash'; shout.visible = !smile.visible && !frown.visible;
+    shout.scale.set(0.08, mood === 'aim' ? 0.035 : 0.1, 0.05);
+    flop += ((mood === 'fly' ? lx * 1.3 : mood === 'crash' ? -1.9 : -0.3) - flop) * 0.12;   // trails behind in flight, droops after a crash
+    joints.forEach((j, i) => { j.rotation.z = flop * i / 15; });
+  };
+  g.userData = { face, lights: [], arms };
+  return g;
+}
 export function makeThings() {
   const spruce = makeTree(); spruce.scale.setScalar(1.8);
-  return { tree: makeTree(), sprout: makeSprout(), spruce: group(spruce), wreath: makeWreath(), santa: makeSanta(), rocket: makeRocket() };
+  return { tree: makeTree(), sprout: makeSprout(), spruce: group(spruce), wreath: makeWreath(), santa: makeSanta(), gonk: makeGonk(), rocket: makeRocket() };
 }
 
 // ---------------------------------------------------------------------------
