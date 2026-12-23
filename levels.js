@@ -21,7 +21,7 @@ const LEVELS = [
   { name: 'The Clearing', tip: 'Drop it in between the trees', thing: 'spruce', target: 110, zone: 15, wind: -3, gust: 4, hill: 0.8, terr: [2, 2, 2], third: 'bull', obs: [{ k: 'pine', x: 72, h: 20 }, { k: 'pine', x: 82, h: 16 }, { k: 'pine', x: 136, h: 22 }] },
 
   { name: 'Thin Ice', tip: 'Land short and slide into the zone', thing: 'tree', target: 122, zone: 15, wind: 2, gust: 2, hill: 0.4, terr: [0, 1, 4], night: true, third: 'bull', obs: [{ k: 'ice', x: 80, x2: 142 }] },
-  { name: 'Roll With It', tip: 'The wreath lands rolling. Spin it back to brake', thing: 'wreath', target: 120, zone: 15, wind: -2, gust: 3, hill: 0.7, terr: [3, 3, 0], night: true, noHint: true, third: 'bull', obs: [{ k: 'snowman', x: 55, h: 15 }] },
+  { name: 'Stick the Landing', tip: 'Land the wreath on its stick, or it snaps and rolls away', thing: 'wreath', target: 120, zone: 15, wind: -2, gust: 3, hill: 0.7, terr: [3, 3, 0], night: true, noHint: true, third: 'bull', obs: [{ k: 'snowman', x: 55, h: 15 }] },
   { name: 'Sleigh Crossing', tip: 'Wait for a gap before you fire', thing: 'gonk', target: 150, zone: 15, wind: -3, gust: 3, hill: 0.8, terr: [5, 2, 1], night: true, noHint: true, third: 'bull', obs: [{ k: 'sleigh', x: 75, y: 30, span: 30, period: 9 }, { k: 'pine', x: 118, h: 17 }] },
   { name: 'The Big One', tip: 'Both hoops, one rocket. Good luck!', thing: 'rocket', target: 190, zone: 14, wind: 3, gust: 4, hill: 0.9, terr: [2, 5, 3], night: true, noHint: true, snow: 900, third: 'hoops',
     obs: [{ k: 'pine', x: 46, h: 18 }, { k: 'hoop', x: 75, y: 34, r: 6, a: 0.2 }, { k: 'sleigh', x: 110, y: 16, span: 22, period: 8 }, { k: 'hoop', x: 145, y: 30, r: 7, a: -0.7 }, { k: 'snowman', x: 168, h: 11 }] },
@@ -57,7 +57,7 @@ for (const k of DIFF_KEYS) { try { earned[k] = JSON.parse(localStorage.getItem(s
 const starsFor = (i, k = diffKey) => earned[k][i] || 0, starTotal = () => LEVELS.reduce((t, _, i) => t + starsFor(i), 0);
 const STARS_TO_UNLOCK = 2;
 const unlocked = i => i === 0 || DIFF_KEYS.some(k => starsFor(i - 1, k) >= STARS_TO_UNLOCK || starsFor(i, k) > 0);   // (or already played)
-const canMoveOn = () => result.stars > 0 && (lvlIdx === LEVELS.length - 1 || unlocked(lvlIdx + 1));
+const canMoveOn = () => lvlIdx === LEVELS.length - 1 ? result.stars >= STARS_TO_UNLOCK : result.stars > 0 && unlocked(lvlIdx + 1);
 const nextToPlay = () => { const i = LEVELS.findIndex((_, i) => starsFor(i) < STARS_TO_UNLOCK); return i < 0 ? 0 : i; };
 const aiming = () => mode === 'target' || !!lvl;   // modes with a target to hit
 
@@ -329,7 +329,7 @@ function drawLevelResult(t, popText, y) {
   }
   y += 88;
   popText(n ? `${Math.abs(result.miss).toFixed(1)} m from the middle${result.flips ? `  ·  ${result.flips} flip${result.flips > 1 ? 's' : ''}` : ''}` : `${off.toFixed(1)} m ${dir} of the zone`, y, 24, '#fff', 0.5); y += 38;
-  popText(n === 3 ? 'FULL MARKS!' : n === 2 ? `For the third star: ${THIRD[lvl.third](lvl).toLowerCase()}` : n === 1 ? (on ? 'Land it the right way up for another star' : `Land it upright to unlock the next level  ·  ${treesLeft ? left : 'out of trees!'}`)
+  popText(n === 3 ? 'FULL MARKS!' : n === 2 ? `For the third star: ${THIRD[lvl.third](lvl).toLowerCase()}` : n === 1 ? (on ? 'Land it the right way up for another star' : `Land it upright to ${lvlIdx < LEVELS.length - 1 ? 'unlock the next level' : 'finish the last level'}  ·  ${treesLeft ? left : 'out of trees!'}`)
     : treesLeft ? left : 'OUT OF TREES!', y, 22, '#ffd166', 0.9); y += 44;
   if (result.unlocks) { popText(`LEVEL ${lvlIdx + 2} UNLOCKED!`, y, 28 + Math.sin(t * 8) * 1.5, '#95d5b2', 1.1); y += 44; }
   if (t > 1) promptPulse(`${PRESS} ▶ ${on ? (lvlIdx < LEVELS.length - 1 ? 'next level' : 'level map') : treesLeft ? 'throw again' : 'start the level again'}${on && !isTouch ? '     R  try again' : ''}`, y, t - 1);

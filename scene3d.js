@@ -389,6 +389,7 @@ export function create({ canvas, groundH, groundSlope, low }) {
     if (data.gold) data.gold.emissiveIntensity = (0.25 + night * 0.9) * flash;
     if (data.vinyl) for (const m of data.vinyl) m.emissiveIntensity = night * 0.35;
     if (data.arms) { const flap = state === 'flight' ? Math.sin(time * 14) * 0.9 : v.mood === 'happy' ? 1.9 + Math.sin(time * 5) * 0.3 : 0.2; for (const a of data.arms) { a.rotation.z = a.userData.s * (0.4 + flap); a.rotation.x = state === 'flight' ? Math.cos(time * 11) * 0.4 : 0; } }
+    if (data.stick) data.stick.visible = !tree.snapped;
     if (data.flame) { data.flame.visible = !!tree.burning; data.flame.scale.set(1, 1 + Math.sin(time * 40) * 0.15 + Math.random() * 0.15, 1); }
     const hy = (P.tip + P.base) / 2 * v.boost, hx = tree.x + sn * hy, hyy = tree.y + cs * hy;
     halo.position.set(hx, hyy, -1.2 * v.boost); halo.scale.setScalar((P.tip - P.base) * 2.1 * v.boost); halo.material.opacity = night * (loaded ? 0.12 : 0.4);

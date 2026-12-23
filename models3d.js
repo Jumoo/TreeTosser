@@ -187,9 +187,12 @@ function makeWreath() {
     const loop = mesh(ball, red, s * 0.17, -R, 0.24); loop.scale.set(0.18, 0.13, 0.08); loop.rotation.z = s * 0.35; g.add(loop);
     const tail = mesh(roundedBox(0.1, 0.34, 0.05, 0.02), red, s * 0.11, -R - 0.17, 0.22); tail.rotation.z = s * 0.35; g.add(tail);
   }
+  // the stick that goes in the snow, so you can see which way up it has to land
+  const wood = mat(0x8d5524, { roughness: 0.9 }), point = new T.ConeGeometry(0.095, 0.24, 12); point.rotateX(Math.PI);
+  const stick = group(mesh(new T.CylinderGeometry(0.085, 0.095, 0.74, 12), wood, 0, -0.89, 0), mesh(point, wood, 0, -1.38, 0)); g.add(stick);
   const knot = mesh(ball, mat(0xc1121f, { roughness: 0.35 }), 0, -R, 0.28); knot.scale.setScalar(0.085); g.add(knot);
   const face = makeFace({ ex: 0.11, ey: R + 0.02, ez: 0.24, er: 0.09, my: R - 0.13, mz: 0.27, mw: 0.06 }); g.add(face);
-  g.userData = { face, lights };
+  g.userData = { face, lights, stick };
   return g;
 }
 function makeSanta() {
