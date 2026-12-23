@@ -93,7 +93,7 @@ export function create({ canvas, groundH, groundSlope, low }) {
   for (let d = LANE_BACK, s = 0.5; d < 2600; d += s, s *= d < 60 ? 1.13 : d < 330 ? 1.035 : 1.3) rowsZ.push(-d);
   const COLS = low ? 200 : 320, U = {
     uTerr: { value: new T.Vector3() }, uHill: { value: 1 }, uEye: { value: new T.Vector3() }, uHalf: { value: 1 }, uDeep: { value: 30 },
-    uPx: { value: 1 }, uStep: { value: 10 }, uTarget: { value: new T.Vector3() }, uBlob: { value: new T.Vector3() }, uNight: { value: 0 }, uTime: { value: 0 },
+    uPx: { value: 1 }, uStep: { value: 10 }, uTarget: { value: new T.Vector3() }, uIce: { value: new T.Vector2() }, uBlob: { value: new T.Vector3() }, uNight: { value: 0 }, uTime: { value: 0 },
   };
   function snowGrid(rows) {   // rows: [z, drop, side]: drop = metres below the surface, side = 1 on the cliff face
     const pos = [], side = [], idx = [];
@@ -119,7 +119,7 @@ export function create({ canvas, groundH, groundSlope, low }) {
         vec3 transformed = vec3(wx, hh - vDrop, wz); vW = transformed;`);
     sh.vertexShader = sh.vertexShader.replace('float ang = aSide', 'float ang = min(aSide, 1.0)');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vW; varying float vDrop, vSide; uniform vec3 uTarget, uBlob; uniform float uPx, uStep, uNight, uTime;
+      varying vec3 vW; varying float vDrop, vSide; uniform vec3 uTarget, uBlob; uniform vec2 uIce; uniform float uPx, uStep, uNight, uTime;
       float h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
       // The cliff face pattern at one size (k). Its height is measured in uPx, so it stays readable when zoomed out.
@@ -146,6 +146,10 @@ export function create({ canvas, groundH, groundSlope, low }) {
         float m = abs(fract(vW.x / uStep + 0.5) - 0.5) * uStep;
         float painted = max(lane, 0.0) * step(4.0, vW.x);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.8, 0.98), painted * (1.0 - smoothstep(0.05 * k, 0.09 * k, m)));
+        // a frozen stretch: blue, with pale scratches
+        float ice = lane * smoothstep(uIce.x - 0.6, uIce.x + 0.6, vW.x + n2(vW.zz * 1.7) - 0.5) * (1.0 - smoothstep(uIce.y - 0.6, uIce.y + 0.6, vW.x + n2(vW.zz * 1.3 + 7.0) - 0.5)) * step(0.1, uIce.y);
+        float scratch = smoothstep(0.93, 0.98, sin(vW.x * 0.9 + vW.z * 2.3 + 2.0 * n2(vW.xz * 0.5)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.2, 0.55, 0.85), vec3(0.75, 0.92, 1.0), 0.6 * n2(vW.xz * vec2(0.5, 1.5)) * 0.6 + 0.4 * scratch), ice * 0.85);
         if (uTarget.z > 0.5) {
           float off = abs(vW.x - uTarget.x) / uTarget.y, aa = 0.05 * k / uTarget.y, edge = smoothstep(0.0, 0.25, drip * 0.55 - vDrop);
           vec3 zone = diffuseColor.rgb;
@@ -158,6 +162,7 @@ export function create({ canvas, groundH, groundSlope, low }) {
         vec2 b = vec2(vW.x - uBlob.x, vW.z * 1.3) / uBlob.y;
         diffuseColor.rgb *= 1.0 - uBlob.z * lane * (1.0 - smoothstep(0.55, 1.0, length(b)));
         diffuseColor.rgb = mix(diffuseColor.rgb, earth, under);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n        roughnessFactor = mix(roughnessFactor, 0.12, ice);')
       .replace('#include <emissivemap_fragment>', `
         { vec2 g = vW.xz * 5.0, gi = floor(g); float s = h2(gi); s = step(0.985, s) * smoothstep(0.35, 0.0, length(fract(g) - 0.5)) * (0.5 + 0.5 * sin(uTime * 2.0 + s * 9000.0));
           totalEmissiveRadiance += vec3(0.7, 0.85, 1.0) * s * (1.0 - under) * uNight * smoothstep(40.0, 5.0, -vW.z) / k; }`);
@@ -241,6 +246,23 @@ export function create({ canvas, groundH, groundSlope, low }) {
   beam.position.set(6.2, 1.05, 0.5); beam.rotation.z = 0.02;
   const heap = add(M.mesh(new T.SphereGeometry(1, 28, 14), M.mat(0xffffff, { roughness: 0.85 })));
   const posts = Array.from({ length: 34 }, () => add(M.makePost())), flags = Array.from({ length: 10 }, () => add(M.makeFlag(0xe63946))), flagGlow = flags.map(() => add(glow(0xffcf66, 0)));
+  // level obstacles: built when a level starts, thrown away when it ends
+  let obsKey = null; const obsG = add(new T.Group());
+  function placeObstacles(list, t) {
+    if (list !== obsKey) {
+      obsKey = list; obsG.traverse(m => { if (m.isMesh) { if (m.geometry.type !== 'SphereGeometry') m.geometry.dispose(); m.material.dispose(); } }); obsG.clear();
+      for (const o of list) obsG.add(M.makeObstacle(o));
+    }
+    U.uIce.value.set(0, 0);
+    list.forEach((o, i) => {
+      const g = obsG.children[i], u = g.userData, wob = o.hitT < 1.2 ? Math.sin(o.hitT * 26) * 0.09 * (1 - o.hitT / 1.2) : 0;
+      if (o.k === 'ice') { U.uIce.value.set(o.x, o.x2); return; }
+      g.position.set(o.x, o.gy + (o.y || 0), 0); g.rotation.z = wob;
+      if (u.lights) u.lights.forEach((m, j) => { m.emissiveIntensity = 0.25 + night * (0.9 + 0.7 * Math.sin(t * 3 + j * 1.7)); });
+      if (u.ring) { u.ring.material.emissive.set(o.done ? 0x33dd77 : 0xffffff); u.ring.material.emissiveIntensity = o.done ? 0.55 : 0.05 + night * 0.1; g.scale.setScalar(o.hitT < 0.6 ? 1 + 0.2 * Math.sin(o.hitT / 0.6 * Math.PI) : 1); }
+      if (u.sled) { g.scale.setScalar(1.7); u.sled.rotation.y = mix(u.sled.rotation.y, (o.dir || 1) > 0 ? -0.25 : Math.PI + 0.25, 0.12); u.sled.rotation.z = Math.sin(t * 2.3) * 0.05; u.legs.forEach((l, j) => { l.rotation.z = Math.sin(t * 9 + j * 1.6) * 0.6; }); }
+    });
+  }
   const dots = (max, o) => { const m = add(new T.InstancedMesh(new T.SphereGeometry(1, 10, 8), M.mat(0xffffff, o), max)); m.frustumCulled = false; m.count = 0; m.setColorAt(0, new T.Color()); m.instanceMatrix.setUsage(T.DynamicDrawUsage); return m; };
   const puffs = dots(400, { roughness: 0.9 }), trailDots = dots(700, { roughness: 0.4 }), guide = dots(8, { roughness: 0.4, emissive: 0xffb020 });
   puffs.castShadow = true;
@@ -334,9 +356,9 @@ export function create({ canvas, groundH, groundSlope, low }) {
     // ground
     U.uTerr.value.fromArray(v.terr); U.uHill.value = v.hill; U.uEye.value.copy(eye); U.uHalf.value = half; U.uDeep.value = vh + 25; U.uPx.value = px; U.uStep.value = v.step;
     U.uTarget.value.set(v.target, v.radius, v.showTarget ? 1 : 0);
-    const airH = Math.max(0, tree.y + P.base - groundH(tree.x)), flying = state === 'flight' || state === 'rolling' || state === 'crashed' || state === 'planted' || state === 'result';
+    const airH = Math.max(0, tree.y + P.base - groundH(tree.x)), flying = state === 'flight' || state === 'rolling' || state === 'sliding' || state === 'crashed' || state === 'planted' || state === 'result';
     U.uBlob.value.set(tree.x, (P.wide || 1) * v.boost * (1.05 + airH * 0.012), flying ? 0.42 / (1 + airH * 0.012) : 0);
-    placeScenery(v, eye, half);
+    placeScenery(v, eye, half); placeObstacles(v.obs, time);
 
     // light rig follows the view; snapped to whole shadow texels so edges don't crawl
     const sh = sun.shadow.camera, sw = half * 1.25 + 4, texel = 2 * sw / sun.shadow.mapSize.x, cx = Math.round(eye.x / texel) * texel;

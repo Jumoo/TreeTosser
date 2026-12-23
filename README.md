@@ -16,12 +16,15 @@ Play it at **https://toss.jumoo.co.uk**.
 
 ### Modes
 
+- **Levels**: twelve levels in three worlds, each with its own target, wind,
+  obstacles and thing to fire. Three throws a go. One star for landing in the zone, two for
+  landing upright, three for the level's challenge. A star unlocks the next level.
 - **Target**: five rounds, each with a target distance. Points for how close
   you land, how cleanly you land, and how far the target is.
 - **Distance**: score the distance you reach, plus a stunt bonus for full flips.
 
 Scores and the leaderboard are kept in your browser's local storage.
-**Nerdy Things** on the title screen has sliders for the physics.
+**Nerdy Things** on the title screen has sliders for the physics. Levels ignore them, so everyone plays the same ones.
 
 ## Running it locally
 
@@ -36,6 +39,7 @@ Then go to http://localhost:8123.
 ### How it fits together
 
 - `index.html`: the game. Physics, input, sound and the HUD, all on a flat plane.
+- `levels.js`: the levels, their obstacles, and the level map. To add or change a level, edit `LEVELS`.
 - `scene3d.js`: the 3D view of that plane, drawn with [three.js](https://threejs.org) on a canvas behind the HUD.
 - `models3d.js`: the models, built in code from simple shapes.
 - `vendor/three`: the parts of three.js the game uses (MIT). `entry.js` says how to rebuild it.
