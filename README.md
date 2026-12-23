@@ -25,13 +25,22 @@ Scores and the leaderboard are kept in your browser's local storage.
 
 ## Running it locally
 
-It is one HTML file with no build step. Serve the folder and open it:
+There is no build step. Serve the folder and open it:
 
 ```
 python -m http.server 8123
 ```
 
 Then go to http://localhost:8123.
+
+### How it fits together
+
+- `index.html`: the game. Physics, input, sound and the HUD, all on a flat plane.
+- `scene3d.js`: the 3D view of that plane, drawn with [three.js](https://threejs.org) on a canvas behind the HUD.
+- `models3d.js`: the models, built in code from simple shapes.
+- `vendor/three`: the parts of three.js the game uses (MIT). `entry.js` says how to rebuild it.
+
+Browsers without WebGL get the original flat drawing. Add `?flat` to the address to see it.
 
 ## Licence
 

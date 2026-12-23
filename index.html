@@ -110,6 +110,7 @@
 </style>
 </head>
 <body>
+<canvas id="c3d"></canvas>
 <canvas id="c"></canvas>
 <button id="tuneBtn" class="chunky" title="Nerdy things (S)">🤓 Nerdy Things</button>
 <button id="shareBtn" class="chunky">📤 Share my score</button>
@@ -219,17 +220,17 @@ const PLANT_DEPTH = 0.35;      // how far the trunk sinks into the snow on a goo
 // which end leads, 'round' = same drag any way round. base / tip = local y of the feet / head end.
 const ring = (r, n, cy = 0) => Array.from({ length: n }, (_, i) => [Math.cos(i * 2 * Math.PI / n) * r, cy + Math.sin(i * 2 * Math.PI / n) * r]);
 const THINGS = {
-  tree:   { name: 'Christmas tree', icon: '🎄', pts: TREE_PTS, base: TRUNK_BOTTOM, tip: TIP, depth: PLANT_DEPTH,
+  tree:   { name: 'Christmas tree', icon: '🎄', pts: TREE_PTS, base: TRUNK_BOTTOM, tip: TIP, depth: PLANT_DEPTH, wide: 0.95,
             speed: 1, drag: 1, prof: 'tree', vane: 1, torque: 1, wobble: 1, spin: 1 },
-  sprout: { name: 'Sprout', icon: '🥬', pts: [[0, -0.55], ...ring(0.42, 10, 0.02)], base: -0.55, tip: 0.44, depth: 0.12,
+  sprout: { name: 'Sprout', icon: '🥬', pts: [[0, -0.55], ...ring(0.42, 10, 0.02)], base: -0.55, tip: 0.44, depth: 0.12, wide: 0.42,
             speed: 1.12, drag: 1.5, prof: 'round', vane: 0.15, torque: 1.5, wobble: 1.5, spin: 1.5, burst: 0.4 },
-  spruce: { name: 'Giant spruce', icon: '🌲', pts: TREE_PTS.map(([x, y]) => [x * 1.8, y * 1.8]), base: TRUNK_BOTTOM * 1.8, tip: TIP * 1.8, depth: 0.6,
+  spruce: { name: 'Giant spruce', icon: '🌲', pts: TREE_PTS.map(([x, y]) => [x * 1.8, y * 1.8]), base: TRUNK_BOTTOM * 1.8, tip: TIP * 1.8, depth: 0.6, wide: 1.71,
             speed: 0.8, drag: 0.7, prof: 'tree', vane: 0.6, torque: 0.45, wobble: 0.5, spin: 0.5, burst: 2.2 },
-  wreath: { name: 'Wreath', icon: '🎀', pts: ring(0.75, 14), base: -0.75, tip: 0.75, depth: 0, R: 0.75, roll: true, noFlips: true,
+  wreath: { name: 'Wreath', icon: '🎀', pts: ring(0.75, 14), base: -0.75, tip: 0.75, depth: 0, R: 0.75, wide: 0.75, roll: true, noFlips: true,
             speed: 0.92, drag: 0.9, prof: 'round', vane: 0, torque: 1.3, wobble: 0.8, spin: 1.2 },
   santa:  { name: 'Inflatable Santa', icon: '🎅', pts: [[0, -1.12], [-0.35, -1.05], [0.35, -1.05], [-0.62, -0.1], [0.62, -0.1], [-0.42, 0.75], [0.42, 0.75], [0, 1.18]],
-            base: -1.12, tip: 1.18, depth: 0.2, speed: 0.95, drag: 2.0, prof: 'tree', vane: 1.6, torque: 1.2, wobble: 2.2, spin: 1.2, burst: 0.8 },
-  rocket: { name: 'Rocket tree', icon: '🚀', pts: TREE_PTS, base: TRUNK_BOTTOM, tip: TIP, depth: PLANT_DEPTH, rocket: true,
+            base: -1.12, tip: 1.18, depth: 0.2, wide: 0.62, speed: 0.95, drag: 2.0, prof: 'tree', vane: 1.6, torque: 1.2, wobble: 2.2, spin: 1.2, burst: 0.8 },
+  rocket: { name: 'Rocket tree', icon: '🚀', pts: TREE_PTS, base: TRUNK_BOTTOM, tip: TIP, depth: PLANT_DEPTH, wide: 0.95, rocket: true,
             speed: 0.95, drag: 1.05, prof: 'tree', vane: 1, torque: 1, wobble: 1, spin: 1 },
 };
 const THING_KEYS = Object.keys(THINGS);
@@ -639,6 +640,9 @@ function update(dt) {
     p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
   }
   particles = particles.filter(p => p.life > 0);
+
+  // the falling target throws up snow where it lands
+  if (bullFall >= 0.65 && bullFall - dt < 0.65) snowBurst(target + 4, 26, 5);
 
   // camera
   const base = BASE_SCALE * Math.max(0.6, U);   // smaller world on small screens
@@ -1284,7 +1288,7 @@ function drawBackground(dt) {
 
   // distance markers
   const left = camX - (W * 0.35) / scale, right = camX + (W * 0.65) / scale;
-  const step = scale < 8 ? 50 : scale < 14 ? 20 : 10;
+  const step = markerStep();
   for (let m = Math.max(step, Math.ceil(left / step) * step); m <= right; m += step) {
     const sx = toScreenX(m), gy = groundY - groundH(m) * scale;
     const big = m % 50 === 0;
@@ -1638,7 +1642,7 @@ function drawMenu() {
   const boardY = menuCards[menuCards.length - 1].y + ch + 60;
   const rows = Math.max(3, Math.min(BOARD_SIZE, Math.floor((H - boardY - 60) / 24)));
   if (menuSel !== 'daily') drawBoard(menuSel, W / 2, boardY, Math.min(rows, stacked ? BOARD_SIZE : 5));
-  ctx.fillStyle = TH.hint; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
+  ctx.fillStyle = view3d ? 'rgba(255,255,255,0.8)' : TH.hint; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
   ctx.fillText(isTouch ? 'Drag up / down to aim  ·  hold 🔥 for power  ·  hold left / right of the screen to spin (or turn on 📱 Tilt and steer)  ·  pinch to zoom out'
     : 'In game: ↑ ↓ aim  ·  hold SPACE for power  ·  ← → spin the tree  ·  Esc new tree  ·  mouse wheel zooms  ·  Q / E what to fire  ·  M menu  ·  S nerdy things  ·  N sound', W / 2, H - 22);
 }
@@ -1830,14 +1834,55 @@ function drawHUD() {
     }
   }
 
-  ctx.fillStyle = TH.hint; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
+  ctx.fillStyle = view3d ? 'rgba(255,255,255,0.8)' : TH.hint; ctx.font = '15px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center';
   if (!isTouch) ctx.fillText(`↑ ↓ aim  ·  hold SPACE, release to fire  ·  ← → spin the tree (tip first flies furthest)${P.rocket ? '  ·  hold SPACE in the air for the rocket' : ''}  ·  ${daily ? 'daily: no do-overs' : 'Esc = new tree'}  ·  H hints  ·  M menu`, W / 2, H - 22);
   else drawTouchControls();
 }
 
-function render(dt) {
-  sfx.frame();
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+const moodNow = () => state === 'aim' || state === 'charging' ? 'aim'
+  : state === 'crashed' || (result && (result.type === 'crash' || result.type === 'upside')) ? 'crash'
+  : state === 'planted' || state === 'result' ? 'happy' : 'fly';
+const isStuck = () => !P.roll && tree.plantX !== undefined && (state === 'planted' || (state === 'result' && result.type !== 'crash'));
+// draw it bigger when the camera zooms far out (looks only)
+const boostNow = () => state === 'aim' || state === 'charging' ? 1 : Math.min(2.5, Math.max(1, 14 / scale));
+const markerStep = () => scale < 8 ? 50 : scale < 14 ? 20 : 10;
+
+// The 3D view (scene3d.js) draws the world on the canvas behind this one; this canvas keeps the HUD and labels.
+let view3d = null, viewReady = false;
+function render3D(dt) {
+  NIGHT = isNight(); TH = NIGHT ? THEME.night : THEME.day; flashT += dt;
+  const showTarget = mode === 'target' && state !== 'menu', step = markerStep();
+  view3d.render({
+    W, H, DPR, groundY, scale, camX, state, tree, P, thing: thingKey, aimDeg, power, terr, hill: CFG.hilliness, step,
+    target, radius: CFG.targetRadius, showTarget, bullFall, best: best && mode === 'distance' ? best.dist : null,
+    night: NIGHT, flashT, particles, trail, lastTrail, wind: wind.shown, snow: CFG.snow, mood: moodNow(), boost: boostNow(), stuck: isStuck(),
+  }, dt);
+  ctx.clearRect(0, 0, W, H);
+  // distances along the front edge of the snow
+  const left = camX - (W * 0.35) / scale, right = camX + (W * 0.65) / scale, big = Math.min(4, 24 / scale);
+  for (let m = Math.max(step, Math.ceil(left / step) * step); m <= right + step; m += step) {
+    const p = view3d.project(m, groundH(m), view3d.laneFront);
+    textOut(m + 'm', p.x, p.y + 16, m % 50 ? 13 : 16, m % 50 ? '#fff' : '#ffd166', 'center');
+  }
+  if (showTarget) {
+    if (bullFall < 0) { const p = view3d.project(target, groundH(target) + 6.7 * 24 / scale, -1.7); textOut(target + 'm', p.x, p.y, 22, '#ffd166', 'center'); }
+    if (toScreenX(target) >= W + 60) textOut(`${target}m ▶`, W - 16, groundY - 40, 18, '#ffd166', 'right');   // off-screen pointer
+  }
+  if (best && mode === 'distance') { const p = view3d.project(best.dist, groundH(best.dist) + 3 * big, -1.9); textOut('BEST', p.x, p.y, 13, '#ffd166', 'center'); }
+}
+{
+  const flat = () => { view3d = null; viewReady = true; document.getElementById('c3d').style.display = 'none'; };
+  if (new URLSearchParams(location.search).has('flat')) flat();
+  else import('./scene3d.js').then(m => {
+    const canvas = document.getElementById('c3d');
+    view3d = m.create({ canvas, groundH, groundSlope, low: isTouch && Math.min(screen.width, screen.height) < 900 });
+    canvas.addEventListener('webglcontextlost', flat);
+    viewReady = true;
+  }).catch(e => { console.warn('3D view not available, using the flat one', e); flat(); });
+}
+
+// The original flat drawing. Only used where 3D isn't available (or with ?flat on the address).
+function renderFlat(dt) {
   drawBackground(dt);
 
   // world space: y up, metres
@@ -1852,7 +1897,7 @@ function render(dt) {
     ctx.beginPath(); ctx.moveTo(PIVOT.x + d.x * 2.2, PIVOT.y + d.y * 2.2); ctx.lineTo(PIVOT.x + d.x * 6, PIVOT.y + d.y * 6); ctx.stroke();
     ctx.setLineDash([]);
   }
-  const stuck = !P.roll && tree.plantX !== undefined && (state === 'planted' || (state === 'result' && result.type !== 'crash'));
+  const stuck = isStuck();
   ctx.save();
   if (stuck) {
     // hide the buried end: clip to the air above the terrain around the plant point
@@ -1860,7 +1905,7 @@ function render(dt) {
     for (let x = tree.plantX - 4; x <= tree.plantX + 4; x += 0.1) ctx.lineTo(x, groundH(x));
     ctx.lineTo(tree.plantX + 4, 100); ctx.closePath(); ctx.clip();
   }
-  const boost = state === 'aim' || state === 'charging' ? 1 : Math.min(2.5, Math.max(1, 14 / scale));   // draw it bigger when the camera zooms far out (looks only)
+  const boost = boostNow();
   if (NIGHT) {   // soft moonlit halo so the tree stands out against the dark sky
     const hr = (P.tip - P.base) * 0.95 * boost, cy = (P.tip + P.base) / 2 * boost, hx = tree.x + Math.sin(tree.th) * cy, hy = tree.y + Math.cos(tree.th) * cy;
     const hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, hr);
@@ -1870,10 +1915,7 @@ function render(dt) {
   ctx.translate(tree.x, tree.y); ctx.rotate(-tree.th);
   ctx.scale(boost, boost);
   const lw0 = LW; LW /= boost; TINY = scale * boost < 16;   // keep outlines the same on-screen width
-  const mood = state === 'aim' || state === 'charging' ? 'aim'
-    : state === 'crashed' || (result && (result.type === 'crash' || result.type === 'upside')) ? 'crash'
-    : state === 'planted' || state === 'result' ? 'happy' : 'fly';
-  drawThing(mood);
+  drawThing(moodNow());
   LW = lw0; TINY = false;
   ctx.restore();
   if (stuck) {
@@ -1890,9 +1932,14 @@ function render(dt) {
     ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (1.6 - p.life / p.max), 0, Math.PI * 2); ctx.fill();
   }
   ctx.globalAlpha = 1;
+}
 
+function render(dt) {
+  sfx.frame();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  drawSnow(dt);
+  if (view3d) render3D(dt);
+  else if (viewReady) { renderFlat(dt); ctx.setTransform(DPR, 0, 0, DPR, 0, 0); drawSnow(dt); }
+  else ctx.clearRect(0, 0, W, H);   // still loading: just the title over the sky
   syncButtons();
   // HUD is drawn on a virtual screen scaled by U, so the same layout fits a phone
   const rW = W, rH = H, rG = groundY;
