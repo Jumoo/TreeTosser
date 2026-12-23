@@ -121,17 +121,26 @@ export function create({ canvas, groundH, groundSlope, low }) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vW; varying float vDrop, vSide; uniform vec3 uTarget, uBlob; uniform float uPx, uStep, uNight, uTime;
       float h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-      float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }`)
+      float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+      // The cliff face pattern at one size (k). Its height is measured in uPx, so it stays readable when zoomed out.
+      float dripAt(float x, float k) { return 0.62 + 0.22 * sin(x * 1.9 / k) + 0.13 * sin(x * 4.3 / k + 1.0) + 0.3 * n2(vec2(x * 0.9 / k, 2.0)); }
+      float wiggleAt(vec2 p, float k) { return 0.25 * sin(p.x * 0.5 / k) + 0.3 * n2(p * 0.5 / k); }
+      vec3 stonesAt(vec3 earth, vec2 p, float k, float grow) {   // grow: 0 = none, 1 = full size
+        vec2 c = p / k * vec2(0.8, 1.1), id = floor(c); vec2 q = fract(c) - 0.5 - 0.4 * (vec2(h2(id), h2(id + 5.0)) - 0.5);
+        float stone = step(0.6, h2(id + 9.0)) * step(0.01, grow) * smoothstep(0.26, 0.22, (length(q * vec2(0.8, 1.2)) + 0.08 * h2(id)) / max(grow, 0.01));
+        return mix(earth, mix(vec3(0.5, 0.36, 0.26), vec3(0.36, 0.24, 0.17), smoothstep(-0.12, 0.2, q.y)), stone);
+      }`)
       .replace('#include <color_fragment>', `
         float k = max(1.0, uPx), lane = smoothstep(-${LANE_BACK.toFixed(1)} - 0.1, -${LANE_BACK.toFixed(1)} + 0.1, vW.z);
         // cliff face: a thick, dripping cap of snow over banded earth with stones in it
-        float drip = (0.62 + 0.22 * sin(vW.x * 1.9 / k) + 0.13 * sin(vW.x * 4.3 / k + 1.0) + 0.3 * n2(vec2(vW.x * 0.9 / k, 2.0))) * k;
+        // Its width only comes in fixed sizes (1, 2, 4...) that fade into each other. Dividing x by the zoom itself
+        // would send the pattern racing sideways whenever the zoom changes, faster the further you are from x = 0.
+        float size = log2(k), kA = exp2(floor(size)), kB = kA * 2.0, toB = smoothstep(0.2, 0.8, fract(size));
+        float drip = mix(dripAt(vW.x, kA), dripAt(vW.x, kB), toB) * k;
         float under = smoothstep(drip - 0.02 * k, drip + 0.02 * k, vDrop) * step(0.99, vSide);
-        float band = vDrop / k + 0.25 * sin(vW.x * 0.5 / k) + 0.3 * n2(vW.xy * 0.5 / k);
+        float band = vDrop / k + mix(wiggleAt(vW.xy, kA), wiggleAt(vW.xy, kB), toB);
         vec3 earth = mix(vec3(0.33, 0.19, 0.115), vec3(0.24, 0.13, 0.085), smoothstep(0.45, 0.55, fract(band * 0.55)));
-        vec2 c = vec2(vW.x, vDrop) / k * vec2(0.8, 1.1), id = floor(c); vec2 q = fract(c) - 0.5 - 0.4 * (vec2(h2(id), h2(id + 5.0)) - 0.5);
-        float stone = step(0.6, h2(id + 9.0)) * smoothstep(0.26, 0.22, length(q * vec2(0.8, 1.2)) + 0.08 * h2(id));
-        earth = mix(earth, mix(vec3(0.5, 0.36, 0.26), vec3(0.36, 0.24, 0.17), smoothstep(-0.12, 0.2, q.y)), stone);
+        earth = stonesAt(stonesAt(earth, vec2(vW.x, vDrop), kA, 1.0 - toB), vec2(vW.x, vDrop), kB, toB);
         earth *= mix(0.45, 1.0, smoothstep(0.0, 0.5 * k, vDrop - drip)) * mix(1.0, 0.55, smoothstep(1.0, 7.0, vDrop / k));
         // the lane: a groove at each distance marker and, in target mode, the scoring zone
         float m = abs(fract(vW.x / uStep + 0.5) - 0.5) * uStep;
