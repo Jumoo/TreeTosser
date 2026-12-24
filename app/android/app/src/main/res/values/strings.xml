@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Tree Tosser</string>
+    <string name="title_activity_main">Tree Tosser</string>
+    <string name="package_name">uk.co.jumoo.treetosser</string>
+    <string name="custom_url_scheme">uk.co.jumoo.treetosser</string>
+</resources>

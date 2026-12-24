@@ -1,9 +1,9 @@
 <!-- Tree Tosser app icon: the tree from drawTree() in index.html, mid-flight. The PNGs beside this are rendered from it. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#4ea8de"/><stop offset=".8" stop-color="#bde0fe"/></linearGradient></defs>
-  <path fill="url(#sky)" d="M0 0h512v512H0z"/>
+  <defs><linearGradient id="sky" gradientUnits="userSpaceOnUse" x2="0" y2="512"><stop stop-color="#4ea8de"/><stop offset=".8" stop-color="#bde0fe"/></linearGradient></defs>
+  <path fill="url(#sky)" d="M-200-200h912v912h-912z"/>
   <g fill="#fff"><circle cx="105" cy="120" r="8"/><circle cx="180" cy="66" r="6"/><circle cx="420" cy="215" r="8"/><circle cx="80" cy="260" r="6"/><circle cx="445" cy="320" r="6"/></g>
-  <path fill="#fff" stroke="#1d3557" stroke-width="9" d="M-20 452Q130 372 280 412T540 372V540H-20z"/>
+  <path fill="#fff" stroke="#1d3557" stroke-width="9" d="M-200 440Q-110 500 -20 452Q130 372 280 412T540 372T760 330V760H-200z"/>
   <g transform="translate(256 256) rotate(20) scale(116 -116) translate(0 -.3)" stroke="#1d3557" stroke-width=".08" stroke-linejoin="round" stroke-linecap="round">
     <path fill="#8d5524" d="M-.16 -1.35h.32v.55h-.32z"/>
     <path fill="#2b9348" d="M-.95 -1L0 .25L.95 -1Q0 -1.18 -.95 -1z"/>

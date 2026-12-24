@@ -56,6 +56,21 @@ Then go to http://localhost:8123.
 
 Browsers without WebGL get the original flat drawing. Add `?flat` to the address to see it.
 
+## The Android app
+
+`app` wraps the game with [Capacitor](https://capacitorjs.com). It needs Node 24, Java 21 and the Android SDK.
+
+```
+cd app
+npm install
+npm run apk
+```
+
+That copies the game into `app/www` and builds `app/android/app/build/outputs/apk/debug/app-debug.apk`.
+
+- `app/native.js`: the bits only the app needs, such as the back button and the share sheet.
+- `app/build-www.js`: copies the game. If you add a file the game loads, add it to `GAME` in here.
+
 ## Licence
 
 [GNU AGPL v3](LICENSE). You can use, change and share it, but if you share or host a changed version, you have to release your source under the same licence.
