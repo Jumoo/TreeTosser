@@ -8,6 +8,11 @@
 <meta name="description" content="Fire Christmas trees out of a netting machine and land them the right way up. A festive browser game: hit the target, pull off stunts, top the leaderboard.">
 <meta name="theme-color" content="#4ea8de">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎄</text></svg>">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tree Tosser">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="canonical" href="https://toss.jumoo.co.uk/">
 <!-- Social share previews -->
 <meta property="og:type" content="website">
@@ -2079,6 +2084,9 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+// Installing and offline play: see sw.js
+navigator.serviceWorker?.register('sw.js').catch(e => console.warn('No offline play', e));
 </script>
 </body>
 </html>
