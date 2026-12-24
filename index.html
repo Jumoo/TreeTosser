@@ -80,6 +80,7 @@
   .touch #tuneBtn { bottom: 10px; right: 10px; }
   .touch #shareBtn { font-size: 16px; bottom: 10px; }
   .touch #nameBox { bottom: 10px; }
+  .touch #nameBox:focus-within { bottom: auto; top: 10px; }   /* clear of the keyboard */
   .touch #nameBox input { font-size: 20px; padding: 4px 10px; }
   #modeBtn { position: fixed; right: 14px; bottom: 40px; background: #fff; font-size: 15px; padding: 6px 16px; border-width: 3px; border-radius: 12px; box-shadow: 0 4px 0 #1d3557; }
   .chunky { font: bold 18px "Trebuchet MS", sans-serif; padding: 10px 22px; border: 4px solid #1d3557; border-radius: 16px;
@@ -263,10 +264,11 @@ let VIEW_W = 0;     // real screen width (W is swapped for the virtual width whi
 const isTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
 if (isTouch) document.body.classList.add('touch');
 function resize() {
+  if (document.activeElement?.id === 'nameInput') return;   // it's only the keyboard opening: a phone on its side has almost no room left above it
   // the real visible area (excludes the phone browser's address bar)
   const vv = window.visualViewport;
   DPR = Math.min(2, window.devicePixelRatio || 1);
-  W = Math.round(vv ? vv.width : innerWidth); H = Math.round(vv ? vv.height : innerHeight); VIEW_W = W;
+  W = Math.round(vv ? vv.width : innerWidth); H = Math.max(120, Math.round(vv ? vv.height : innerHeight)); VIEW_W = W;   // (with no height at all the drawing never finishes)
   U = Math.max(0.3, Math.min(1, H / 760, W / 1100));
   cvs.width = W * DPR; cvs.height = H * DPR; cvs.style.width = W + 'px'; cvs.style.height = H + 'px';
   groundY = H - Math.round(90 * U);
@@ -809,6 +811,7 @@ const sfx = (() => {
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     src.connect(f).connect(g).connect(master); src.start(t, Math.random()); src.stop(t + dur + 0.05);
   }
+  document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? ac.suspend() : ac.resume(); });   // no humming in the background
   return {
     init,
     get on() { return on; },
@@ -1609,6 +1612,7 @@ document.getElementById('hintBtn').addEventListener('click', e => {
 document.getElementById('nameInput').addEventListener('input', e => {
   if (result?.entry) result.entry.name = e.target.value.toUpperCase().replace(/[^\w .!'-]/g, '').slice(0, 12);
 });
+document.getElementById('nameInput').addEventListener('blur', () => setTimeout(resize));   // catch up on anything missed while typing
 document.getElementById('nameBox').addEventListener('submit', e => {
   e.preventDefault(); if (result?.entry?.editing) saveEntry(); document.activeElement?.blur();
 });
@@ -2085,8 +2089,8 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-// Installing and offline play: see sw.js
-navigator.serviceWorker?.register('sw.js').catch(e => console.warn('No offline play', e));
+// Installing and offline play: see sw.js (the Android app has its own copy of the files)
+if (!window.Capacitor) navigator.serviceWorker?.register('sw.js').catch(e => console.warn('No offline play', e));
 </script>
 </body>
 </html>

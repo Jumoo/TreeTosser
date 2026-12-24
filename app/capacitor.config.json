@@ -1,0 +1,9 @@
+{
+  "appId": "uk.co.jumoo.treetosser",
+  "appName": "Tree Tosser",
+  "webDir": "www",
+  "backgroundColor": "#8fd0f5",
+  "plugins": {
+    "SystemBars": { "hidden": true, "initialViewportFitValueHint": "cover" }
+  }
+}
