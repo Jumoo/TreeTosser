@@ -27,6 +27,13 @@ Play it at **https://toss.jumoo.co.uk**.
 Scores and the leaderboard are kept in your browser's local storage.
 **Nerdy Things** on the title screen has sliders for the physics. Levels ignore them, so everyone plays the same ones.
 
+### Installing it
+
+The game installs as an app and then works offline.
+
+- **Android, Windows, Mac (Chrome or Edge)**: use the install option in the address bar or browser menu.
+- **iPhone and iPad**: Share, then **Add to Home Screen**.
+
 ## Running it locally
 
 There is no build step. Serve the folder and open it:
@@ -43,6 +50,8 @@ Then go to http://localhost:8123.
 - `levels.js`: the levels, their obstacles, and the level map. To add or change a level, edit `LEVELS`.
 - `scene3d.js`: the 3D view of that plane, drawn with [three.js](https://threejs.org) on a canvas behind the HUD.
 - `models3d.js`: the models, built in code from simple shapes.
+- `sw.js`: offline play. If you add a file the game loads, add it to `FILES` in here.
+- `manifest.webmanifest` and `icons`: what the installed app looks like. The PNGs are rendered from `icon.svg`.
 - `vendor/three`: the parts of three.js the game uses (MIT). `entry.js` says how to rebuild it.
 
 Browsers without WebGL get the original flat drawing. Add `?flat` to the address to see it.

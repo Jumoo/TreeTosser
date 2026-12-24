@@ -1,0 +1,21 @@
+<!-- Tree Tosser app icon: the tree from drawTree() in index.html, mid-flight. The PNGs beside this are rendered from it. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#4ea8de"/><stop offset=".8" stop-color="#bde0fe"/></linearGradient></defs>
+  <path fill="url(#sky)" d="M0 0h512v512H0z"/>
+  <g fill="#fff"><circle cx="105" cy="120" r="8"/><circle cx="180" cy="66" r="6"/><circle cx="420" cy="215" r="8"/><circle cx="80" cy="260" r="6"/><circle cx="445" cy="320" r="6"/></g>
+  <path fill="#fff" stroke="#1d3557" stroke-width="9" d="M-20 452Q130 372 280 412T540 372V540H-20z"/>
+  <g transform="translate(256 256) rotate(20) scale(116 -116) translate(0 -.3)" stroke="#1d3557" stroke-width=".08" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#8d5524" d="M-.16 -1.35h.32v.55h-.32z"/>
+    <path fill="#2b9348" d="M-.95 -1L0 .25L.95 -1Q0 -1.18 -.95 -1z"/>
+    <path fill="#38a85a" d="M-.75 -.35L0 .95L.75 -.35Q0 -.53 -.75 -.35z"/>
+    <path fill="#4cbb6a" d="M-.52 .35L0 1.62L.52 .35Q0 .17 -.52 .35z"/>
+    <g stroke-width=".05">
+      <circle cx="-.55" cy="-.75" r=".1" fill="#e63946"/><circle cx=".6" cy="-.8" r=".1" fill="#ffd166"/><circle cx="-.3" cy=".55" r=".1" fill="#4dabf7"/>
+      <circle cx=".28" cy=".6" r=".1" fill="#e63946"/><circle cx=".05" cy="-.85" r=".1" fill="#f783ac"/><circle cx=".08" cy="1.1" r=".1" fill="#ffd166"/>
+    </g>
+    <path fill="#ffd43b" transform="translate(0 -.95) scale(1.55)" stroke-width=".05" d="M0.000,1.960 -0.059,1.801 -0.228,1.794 -0.095,1.689 -0.141,1.526 -0.000,1.620 0.141,1.526 0.095,1.689 0.228,1.794 0.059,1.801 z"/>
+    <g stroke-width=".06"><circle cx="-.2" cy=".12" r=".14" fill="#fff"/><circle cx=".2" cy=".12" r=".14" fill="#fff"/></g>
+    <g fill="#1d3557" stroke="none"><circle cx="-.17" cy=".15" r=".065"/><circle cx=".23" cy=".15" r=".065"/></g>
+    <ellipse cx="0" cy="-.17" rx=".1" ry=".1" fill="#7a1f2b" stroke-width=".06"/>
+  </g>
+</svg>
